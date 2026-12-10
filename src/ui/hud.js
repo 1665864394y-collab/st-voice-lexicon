@@ -1,0 +1,205 @@
+// 屏幕上的两个入口：悬浮球 + 录音浮层/结果卡。
+import { h, toast, copyText } from './dom.js';
+
+export class Hud {
+    /**
+     * @param {{
+     *   onToggle: () => void,
+     *   onCancel: () => void,
+     *   onUndo: () => void,
+     *   onOpenPanel: () => void,
+     *   onOpenSettings: () => void,
+     * }} handlers
+     */
+    constructor(handlers) {
+        this.handlers = handlers;
+        this.state = 'idle';
+        this.ball = null;
+        this.overlay = null;
+        this.result = null;
+        this.resultTimer = null;
+        this.drag = null;
+        this.longPressTimer = null;
+        this.moved = false;
+        this.mounted = false;
+    }
+
+    mount(settings) {
+        if (this.mounted) return;
+        this.mounted = true;
+
+        this.ball = h('div', {
+            class: 'vl-ball',
+            title: '语音输入（点击开始/结束，长按打开面板）',
+            role: 'button',
+            tabindex: '0',
+        },
+            h('span', { class: 'vl-ball-icon', html: micSvg() }),
+            h('span', { class: 'vl-ball-ring' }),
+            h('span', { class: 'vl-ball-badge', title: '打开面板', onclick: ev => { ev.stopPropagation(); this.handlers.onOpenPanel?.(); } }, '⚙'),
+        );
+        this.ball.style.left = this.posToPx(settings?.floating?.x ?? 0.94, 'x');
+        this.ball.style.top = this.posToPx(settings?.floating?.y ?? 0.74, 'y');
+        this.ball.style.setProperty('--vl-size', `${settings?.floating?.size ?? 54}px`);
+        this.ball.style.opacity = String(settings?.floating?.opacity ?? 0.95);
+
+        this.ball.addEventListener('pointerdown', ev => this.onPointerDown(ev));
+        this.ball.addEventListener('pointermove', ev => this.onPointerMove(ev));
+        this.ball.addEventListener('pointerup', ev => this.onPointerUp(ev));
+        this.ball.addEventListener('pointercancel', ev => this.onPointerUp(ev));
+        this.ball.addEventListener('contextmenu', ev => { ev.preventDefault(); this.handlers.onOpenPanel?.(); });
+        this.ball.addEventListener('keydown', ev => {
+            if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); this.handlers.onToggle?.(); }
+        });
+
+        document.body.append(this.ball);
+        window.addEventListener('resize', () => this.clamp());
+    }
+
+    posToPx(frac, axis) {
+        const size = this.ball?.offsetWidth || 54;
+        const max = axis === 'x' ? window.innerWidth - size - 8 : window.innerHeight - size - 8;
+        return `${Math.max(8, Math.min(max, frac * max))}px`;
+    }
+
+    clamp() {
+        if (!this.ball) return;
+        const r = this.ball.getBoundingClientRect();
+        const left = Math.max(8, Math.min(window.innerWidth - r.width - 8, r.left));
+        const top = Math.max(8, Math.min(window.innerHeight - r.height - 8, r.top));
+        this.ball.style.left = `${left}px`;
+        this.ball.style.top = `${top}px`;
+    }
+
+    onPointerDown(ev) {
+        if (ev.button !== 0) return;
+        const r = this.ball.getBoundingClientRect();
+        this.drag = { id: ev.pointerId, dx: ev.clientX - r.left, dy: ev.clientY - r.top, startX: ev.clientX, startY: ev.clientY };
+        this.moved = false;
+        this.ball.setPointerCapture?.(ev.pointerId);
+        clearTimeout(this.longPressTimer);
+        this.longPressTimer = setTimeout(() => {
+            if (!this.moved) {
+                this.longPressTimer = null;
+                this.drag = null;
+                this.handlers.onOpenPanel?.();
+            }
+        }, 700);
+    }
+
+    onPointerMove(ev) {
+        if (!this.drag || ev.pointerId !== this.drag.id) return;
+        const dist = Math.hypot(ev.clientX - this.drag.startX, ev.clientY - this.drag.startY);
+        if (!this.moved && dist < 4) return;
+        this.moved = true;
+        clearTimeout(this.longPressTimer);
+        this.longPressTimer = null;
+        const size = this.ball.offsetWidth;
+        const left = Math.max(4, Math.min(window.innerWidth - size - 4, ev.clientX - this.drag.dx));
+        const top = Math.max(4, Math.min(window.innerHeight - size - 4, ev.clientY - this.drag.dy));
+        this.ball.style.left = `${left}px`;
+        this.ball.style.top = `${top}px`;
+    }
+
+    onPointerUp(ev) {
+        if (!this.drag || ev.pointerId !== this.drag.id) return;
+        clearTimeout(this.longPressTimer);
+        this.longPressTimer = null;
+        const wasClick = !this.moved;
+        this.drag = null;
+        try { this.ball.releasePointerCapture?.(ev.pointerId); } catch { /* ignore */ }
+        if (wasClick) this.handlers.onToggle?.();
+        else this.savePosition();
+    }
+
+    savePosition() {
+        const r = this.ball.getBoundingClientRect();
+        const fx = r.left / Math.max(1, window.innerWidth - r.width);
+        const fy = r.top / Math.max(1, window.innerHeight - r.height);
+        this.handlers.onPosition?.(Math.max(0, Math.min(1, fx)), Math.max(0, Math.min(1, fy)));
+    }
+
+    setVisible(visible) {
+        if (this.ball) this.ball.style.display = visible ? '' : 'none';
+    }
+
+    setState(state, hint = '') {
+        this.state = state;
+        if (this.ball) {
+            this.ball.classList.toggle('vl-listening', state === 'listening');
+            this.ball.classList.toggle('vl-processing', state === 'processing');
+        }
+        if (state === 'idle') {
+            this.hideOverlay();
+            return;
+        }
+        if (!this.overlay) this.createOverlay();
+        this.overlay.classList.toggle('vl-processing', state === 'processing');
+        this.overlayHint.textContent = hint || (state === 'listening' ? '正在听…' : '识别中…');
+        this.overlay.classList.add('vl-show');
+        this.overlayText.textContent = '';
+    }
+
+    createOverlay() {
+        this.overlayText = h('div', { class: 'vl-overlay-text' });
+        this.overlayHint = h('div', { class: 'vl-overlay-hint' });
+        this.overlay = h('div', { class: 'vl-overlay' },
+            h('div', { class: 'vl-wave' }, ...[0, 1, 2, 3, 4].map(i => h('span', { style: { animationDelay: `${i * 0.11}s` } }))),
+            h('div', { class: 'vl-overlay-body' }, this.overlayText, this.overlayHint),
+            h('button', { class: 'vl-overlay-cancel', title: '取消', onclick: () => this.handlers.onCancel?.() }, '取消'),
+        );
+        document.body.append(this.overlay);
+    }
+
+    setPartial(text) {
+        if (!this.overlay) return;
+        this.overlayText.textContent = text || '';
+        this.overlayText.classList.toggle('vl-empty', !text);
+    }
+
+    hideOverlay() {
+        this.overlay?.classList.remove('vl-show');
+    }
+
+    showResult({ text, raw, fixes, engine }) {
+        this.hideResult();
+        const fixList = (fixes || []).slice(0, 8);
+        const card = h('div', { class: 'vl-result' },
+            h('div', { class: 'vl-result-head' },
+                h('span', { class: 'vl-result-title' }, fixes?.length ? `已插入 · 纠正 ${fixes.length} 处` : '已插入'),
+                h('span', { class: 'vl-result-engine' }, engine === 'whisper' ? 'whisper' : '浏览器识别'),
+            ),
+            h('div', { class: 'vl-result-text' }, text.length > 220 ? text.slice(0, 220) + '…' : text),
+            fixes?.length ? h('div', { class: 'vl-fixes' }, ...fixList.map(f =>
+                h('span', { class: 'vl-fix' }, h('s', {}, f.from), '→', h('b', {}, f.to)))) : null,
+            h('div', { class: 'vl-result-actions' },
+                h('button', { class: 'vl-btn vl-btn-ghost', onclick: () => { this.handlers.onUndo?.(); this.hideResult(); } }, '撤销插入'),
+                h('button', { class: 'vl-btn vl-btn-ghost', onclick: async () => { (await copyText(text)) ? toast('已复制', 'success', 1200) : toast('复制失败', 'warning'); } }, '复制'),
+                raw && raw !== text ? h('button', { class: 'vl-btn vl-btn-ghost', title: '查看识别原文', onclick: () => toast(raw, 'info', 8000) }, '原文') : null,
+                h('button', { class: 'vl-btn vl-btn-ghost', onclick: () => this.hideResult() }, '关闭'),
+            ),
+        );
+        this.result = card;
+        document.body.append(card);
+        requestAnimationFrame(() => card.classList.add('vl-show'));
+        this.resultTimer = setTimeout(() => this.hideResult(), 9000);
+    }
+
+    hideResult() {
+        clearTimeout(this.resultTimer);
+        this.resultTimer = null;
+        if (!this.result) return;
+        this.result.classList.remove('vl-show');
+        const el = this.result;
+        this.result = null;
+        setTimeout(() => el.remove(), 250);
+    }
+}
+
+function micSvg() {
+    return `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 15.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 1 0-7 0v6a3.5 3.5 0 0 0 3.5 3.5z"/>
+      <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/>
+      <path d="M12 18v3"/>
+    </svg>`;
+}

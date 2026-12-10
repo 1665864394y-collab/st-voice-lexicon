@@ -1,0 +1,12 @@
+{
+  "display_name": "语音输入 · 词库",
+  "loading_order": 60,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "1665864394y-collab",
+  "version": "0.1.0",
+  "homePage": "https://github.com/1665864394y-collab/st-voice-lexicon",
+  "auto_update": true
+}
