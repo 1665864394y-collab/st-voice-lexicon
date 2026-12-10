@@ -125,8 +125,11 @@ function boot() {
             try {
                 stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             } catch (err) {
+                const android = /Android/i.test(navigator.userAgent);
                 const map = {
-                    NotAllowedError: '麦克风权限被拒绝（NotAllowedError）',
+                    NotAllowedError: android
+                        ? '麦克风权限被拒绝（NotAllowedError）。安卓版需要在系统里给 App 开麦克风：设置 → 应用 → TauriTavern → 权限 → 麦克风 → 允许；如果那里没有「麦克风」这一项，说明这个安装包的 WebView 没接好录音权限（App 层问题，插件绕不过去），需要换支持麦克风的客户端或等 App 更新。'
+                        : '麦克风权限被拒绝（NotAllowedError）：点地址栏的锁/摄像头图标改回允许，或到系统设置里给浏览器/应用开麦克风',
                     SecurityError: '安全策略阻止了麦克风（SecurityError）',
                     NotFoundError: '没有检测到麦克风设备（NotFoundError）',
                     NotReadableError: '麦克风被其它程序占用或无法读取（NotReadableError）',
@@ -166,6 +169,7 @@ function boot() {
             const c = ctxNow();
             return {
                 版本: EXT_VERSION,
+                平台: /Android/i.test(navigator.userAgent) ? 'Android WebView' : /iPhone|iPad/i.test(navigator.userAgent) ? 'iOS' : 'Desktop',
                 浏览器内核: navigator.userAgent.includes('Edg/') ? 'Edge WebView2' : navigator.userAgent.slice(0, 60),
                 安全上下文: window.isSecureContext ? '是（可用麦克风）' : '否（HTTP 页面，浏览器禁用麦克风）',
                 getUserMedia: navigator.mediaDevices?.getUserMedia ? '可用' : '不可用',
@@ -504,6 +508,7 @@ try {
     console.error(LOG, '启动失败', err);
     try { globalThis.toastr?.error?.(`语音输入插件启动失败：${err.message}`, '语音输入·词库'); } catch { /* ignore */ }
 }
+
 
 
 
