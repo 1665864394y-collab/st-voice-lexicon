@@ -968,3 +968,14 @@
 
 
 
+
+.vl-cancel-btn {
+    border-color: rgba(255, 107, 107, 0.5);
+    color: #ffb4b4;
+}
+
+.vl-progress-text {
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+

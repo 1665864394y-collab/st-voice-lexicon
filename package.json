@@ -1,11 +1,13 @@
 {
   "name": "st-voice-lexicon",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "酒馆语音输入 + 专名词库扩展",
   "scripts": {
-    "test": "node --test tests/core.test.mjs",
+    "test": "node --test tests/core.test.mjs tests/card.test.mjs tests/extract.test.mjs",
     "pinyin": "python tools/gen_pinyin.py"
   }
 }
+
+

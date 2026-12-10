@@ -5,6 +5,26 @@ export function hasModel(ctx) {
     return typeof ctx?.generateQuietPrompt === 'function' || typeof ctx?.generateRaw === 'function';
 }
 
+/** 中止酒馆正在跑的生成（取消按钮用）。 */
+export function stopModelCall(ctx) {
+    try {
+        if (typeof ctx?.stopGeneration === 'function') {
+            ctx.stopGeneration();
+            return true;
+        }
+    } catch (err) {
+        console.warn('[voice-lexicon] stopGeneration 失败', err);
+    }
+    try {
+        const btn = document.querySelector('#mes_stop');
+        if (btn) {
+            btn.click();
+            return true;
+        }
+    } catch { /* ignore */ }
+    return false;
+}
+
 /**
  * 调一次模型。失败抛出可读错误。
  * @param {object} ctx SillyTavern.getContext()

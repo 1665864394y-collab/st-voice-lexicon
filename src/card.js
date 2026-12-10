@@ -313,7 +313,8 @@ const ALIAS_PROMPT = `给下面每个专有名词补 2-4 个"语音识别常见�
 `;
 
 /** 给已有词条批量补别名/拼音。 */
-export async function aiEnrich(ctx, entries, { onProgress, shouldCancel, batch = 60 } = {}) {
+export async function aiEnrich(ctx, entries, { onProgress, shouldCancel, batch = 60, call } = {}) {
+    const invoke = call || ((prompt, opts) => callModel(ctx, prompt, opts));
     const list = (entries || []).filter(e => e && e.term);
     const out = [];
     for (let i = 0; i < list.length; i += batch) {
@@ -321,7 +322,7 @@ export async function aiEnrich(ctx, entries, { onProgress, shouldCancel, batch =
         const slice = list.slice(i, i + batch);
         onProgress?.({ phase: 'enrich', done: i, total: list.length, note: `${i + 1}-${Math.min(i + batch, list.length)}` });
         try {
-            const raw = await callModel(ctx, ALIAS_PROMPT + slice.map(e => e.term).join('、'), { responseLength: 3000 });
+            const raw = await invoke(ALIAS_PROMPT + slice.map(e => e.term).join('、'), { maxTokens: 3000, shouldCancel });
             for (const item of parseJsonArray(raw)) {
                 const term = String(item?.term ?? '').trim();
                 if (!term) continue;

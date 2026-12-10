@@ -3,7 +3,7 @@ import { mergeEntries, createSet, MAX_ENTRIES } from './lexicon.js';
 
 export const MODULE = 'st-voice-lexicon';
 export const VERSION = 2;
-export const EXT_VERSION = '0.1.0';
+export const EXT_VERSION = '0.2.0';
 
 export function defaultSettings() {
     return {
@@ -38,6 +38,19 @@ export function defaultSettings() {
             aiPolish: false,
         },
         insert: { space: true, keepFocus: true },
+        extract: {
+            provider: 'st',        // st = 酒馆当前模型；custom = 独立 OpenAI 兼容接口
+            baseUrl: '',
+            apiKey: '',
+            model: '',
+            temperature: 0,
+            concurrency: 2,
+            chunkChars: 2200,
+            maxChunks: 30,
+            maxOutputTokens: 500,
+            skipLongLore: true,
+            cache: {},
+        },
         ui: { showFixes: true, tab: 'lexicon', welcomed: false },
         sets: [],
         stats: { sessions: 0, chars: 0, fixes: 0 },
@@ -107,3 +120,4 @@ export function rememberSession(settings, record) {
     settings.stats.chars = (settings.stats.chars || 0) + (record.text || '').length;
     settings.stats.fixes = (settings.stats.fixes || 0) + (record.fixes?.length || 0);
 }
+

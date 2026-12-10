@@ -1,7 +1,9 @@
 // 主面板：词库管理 / 从角色卡生成 / 识别设置 / 诊断。
 import { h, toast, downloadText, pickFile, copyText, formatTime, escapeHtml } from './dom.js';
 import { parseLexicon, exportSetJson, exportTxt, exportCsv, effectiveEntries, createSet, lexiconStats, buildHotwords } from '../lexicon.js';
-import { collectSources, quickExtract, aiExtract, aiEnrich, characterName, inferType } from '../card.js';
+import { collectSources, quickExtract, aiEnrich, characterName, inferType } from '../card.js';
+import { runExtraction, testExtractModel, abortExtraction, makeCaller } from '../extract.js';
+import { stopModelCall } from '../ai.js';
 import { syllablesOf } from '../pinyin.js';
 import { browserSupport } from '../asr/browser.js';
 import { normalizeEndpoint } from '../asr/whisper.js';
@@ -26,9 +28,12 @@ export class Panel {
         this.generated = null;
         this.generating = false;
         this.cancelled = false;
+        this.cancelText = '';
         this.progress = '';
         this.aiState = 'idle';
         this.importText = '';
+        this.testingExtract = false;
+        this.extractTest = '';
     }
 
     get settings() {
@@ -367,6 +372,8 @@ export class Panel {
     renderGenerate(body) {
         const name = characterName(this.c.ctx);
         const opts = this.c.genOptions;
+        const ex = this.settings.extract;
+        const cacheCount = Object.keys(this.settings.extract.cache?.[this.c.charKey() || 'default'] || {}).length;
 
         body.append(h('div', { class: 'vl-card' },
             h('div', { class: 'vl-card-title' }, '素材来源'),
@@ -381,24 +388,71 @@ export class Panel {
             ),
             h('div', { class: 'vl-row' },
                 h('button', { class: 'vl-btn', disabled: this.generating, onclick: () => this.runExtract('quick') }, '本地快速提取（0 token）'),
-                h('button', { class: 'vl-btn vl-primary', disabled: this.generating, onclick: () => this.runExtract('ai') }, 'AI 深度提取（用当前模型）'),
-                this.generating ? h('button', { class: 'vl-btn', onclick: () => { this.cancelled = true; } }, '取消') : null,
+                h('button', { class: 'vl-btn vl-primary', disabled: this.generating, onclick: () => this.runExtract('ai') }, 'AI 提取（代码 + 模型）'),
+                this.generating ? h('button', {
+                    class: 'vl-btn vl-cancel-btn',
+                    onclick: () => this.cancelExtraction(),
+                }, this.cancelText || '取消') : null,
             ),
-            h('div', { class: 'vl-hint' }, '本地提取只抓世界书关键词/书名号，快但不全；AI 提取会补全人名、地名、功法并生成同音错写别名（每段约 4k token）。'),
+            h('div', { class: 'vl-hint' }, '代码先抽关键词/书名号/条目标题（免费），模型只负责补"代码漏掉的新词"：按世界书条目切段、只输出「词|分类」、逐字校验原文、结果按段缓存。重跑同一张卡几乎不花钱。'),
         ));
 
-        if (this.progress) {
-            body.append(h('div', { class: 'vl-card vl-progress' }, h('span', { class: 'vl-spinner' }), this.progress));
+        // 提取模型（独立接口）
+        body.append(h('div', { class: 'vl-card' },
+            h('div', { class: 'vl-card-title' }, '提取模型'),
+            h('div', { class: 'vl-radios' },
+                radio('酒馆当前模型（不用额外配置）', ex.provider !== 'custom', () => { ex.provider = 'st'; this.c.save(); this.render(); }),
+                radio('独立接口（OpenAI 兼容，推荐用小模型）', ex.provider === 'custom', () => { ex.provider = 'custom'; this.c.save(); this.render(); }),
+            ),
+            ex.provider === 'custom' ? h('div', {},
+                h('div', { class: 'vl-grid2' },
+                    field('接口地址', h('input', { class: 'vl-input', value: ex.baseUrl, placeholder: 'https://api.deepseek.com/v1', onchange: ev => { ex.baseUrl = ev.target.value.trim(); this.c.save(); } })),
+                    field('模型名', h('input', { class: 'vl-input', value: ex.model, placeholder: 'deepseek-chat', onchange: ev => { ex.model = ev.target.value.trim(); this.c.save(); } })),
+                    field('API Key', h('input', { class: 'vl-input', type: 'password', value: ex.apiKey, placeholder: 'sk-…', onchange: ev => { ex.apiKey = ev.target.value.trim(); this.c.save(); } })),
+                    field('温度', h('input', { class: 'vl-input vl-num', type: 'number', min: 0, max: 1, step: 0.1, value: ex.temperature, onchange: ev => { ex.temperature = Number(ev.target.value) || 0; this.c.save(); } })),
+                ),
+                h('div', { class: 'vl-row' },
+                    h('button', { class: 'vl-btn', disabled: this.testingExtract, onclick: () => this.testExtract() }, this.testingExtract ? '测试中…' : '测试连接'),
+                    this.extractTest ? h('span', { class: /失败/.test(this.extractTest) ? 'vl-warn' : 'vl-ok' }, this.extractTest) : null,
+                ),
+                h('div', { class: 'vl-hint' }, '任何 OpenAI 兼容的 /chat/completions 都行（DeepSeek、通义、硅基流动、本地 llama.cpp…）。建议用便宜快速的小模型：这个任务只输出「词|分类」，不需要强模型。'),
+            ) : h('div', { class: 'vl-hint' }, '用酒馆当前聊天模型；如果它很慢/很贵，建议切到独立接口。'),
+            h('div', { class: 'vl-row' },
+                h('label', { class: 'vl-inline' }, '并发',
+                    h('select', { class: 'vl-input vl-num', onchange: ev => { ex.concurrency = Number(ev.target.value) || 2; this.c.save(); } },
+                        ...[1, 2, 3].map(n => h('option', { value: n, selected: ex.concurrency === n }, String(n))))),
+                h('label', { class: 'vl-inline' }, '每段字数',
+                    h('input', { class: 'vl-input vl-num', type: 'number', min: 800, max: 6000, step: 200, value: ex.chunkChars, onchange: ev => { ex.chunkChars = Number(ev.target.value) || 2200; this.c.save(); } })),
+                h('label', { class: 'vl-inline' }, '最多段数',
+                    h('input', { class: 'vl-input vl-num', type: 'number', min: 1, max: 120, value: ex.maxChunks, onchange: ev => { ex.maxChunks = Number(ev.target.value) || 30; this.c.save(); } })),
+                check('跳过无关键词的长条目', ex.skipLongLore, v => { ex.skipLongLore = v; this.c.save(); }),
+            ),
+            h('div', { class: 'vl-row' },
+                h('span', { class: 'vl-muted' }, `当前角色缓存：${cacheCount} 段`),
+                h('button', { class: 'vl-link', onclick: () => { this.settings.extract.cache[this.c.charKey() || 'default'] = {}; this.c.save(); this.render(); } }, '清除缓存'),
+            ),
+        ));
+
+        if (this.generating) {
+            body.append(h('div', { class: 'vl-card vl-progress' },
+                h('span', { class: 'vl-spinner' }),
+                h('span', { class: 'vl-progress-text' }, this.progress || '准备中…'),
+            ));
         }
 
         if (this.generated) {
             const g = this.generated;
             const selected = g.items.filter(x => x.checked);
+            const stats = g.stats;
             body.append(h('div', { class: 'vl-card' },
                 h('div', { class: 'vl-card-title' }, `提取结果：${g.items.length} 条`,
                     h('button', { class: 'vl-link', onclick: () => { g.items.forEach(x => { x.checked = true; }); this.render(); } }, '全选'),
                     h('button', { class: 'vl-link', onclick: () => { g.items.forEach(x => { x.checked = false; }); this.render(); } }, '全不选'),
                 ),
+                stats ? h('div', {},
+                    h('div', { class: 'vl-hint' }, `单元 ${stats.units} · 预算内 ${stats.planned ?? stats.units} · ${stats.chunks} 段 · 调用 ${stats.calls} 次 · 缓存 ${stats.cached} · 丢弃 ${stats.rejected} 条 · 跳过 ${stats.skipped}${stats.ms ? ` · ${(stats.ms / 1000).toFixed(1)}s` : ''}`),
+                    stats.dropped > 0 ? h('div', { class: 'vl-warn' }, `有 ${stats.dropped} 个单元超出预算没扫到；调大「最多段数 / 每段字数」可以覆盖更多。`) : null,
+                ) : null,
                 g.errors?.length ? h('div', { class: 'vl-warn' }, g.errors.slice(0, 4).join('；')) : null,
                 h('div', { class: 'vl-gen-list' }, ...g.items.slice(0, 400).map((item, i) =>
                     h('label', { class: 'vl-gen-item' },
@@ -442,6 +496,7 @@ export class Panel {
         if (this.generating) return;
         this.generating = true;
         this.cancelled = false;
+        this.cancelText = '';
         this.progress = '正在收集素材…';
         this.generated = null;
         this.render();
@@ -451,21 +506,91 @@ export class Panel {
             if (mode === 'quick') {
                 const entries = quickExtract(sources);
                 this.generated = { items: entries.map(e => ({ ...e, checked: true })), errors: [], mode };
-                if (!entries.length) toast('本地提取没找到词条，试试 AI 深度提取', 'warning');
+                if (!entries.length) toast('本地提取没找到词条，试试 AI 提取', 'warning');
             } else {
-                const res = await aiExtract(this.c.ctx, sources, {
-                    onProgress: p => { this.progress = `${p.note} · 已提取 ${p.terms} 条`; this.render(); },
+                const cfg = this.settings.extract;
+                const charKey = this.c.charKey() || 'default';
+                const cache = cfg.cache?.[charKey] || {};
+                const res = await runExtraction({
+                    ctx: this.c.ctx,
+                    settings: this.settings,
+                    sources,
+                    cache,
+                    onProgress: p => this.onExtractProgress(p),
                     shouldCancel: () => this.cancelled,
                 });
-                this.generated = { items: res.entries.map(e => ({ ...e, checked: true })), errors: res.errors, mode };
-                if (!res.entries.length) toast('模型没提取到词条，看看下方日志', 'warning');
+                cfg.cache[charKey] = this.pruneCache(res.cache);
+                this.c.save();
+                this.generated = {
+                    items: res.entries.map(e => ({ ...e, checked: true })),
+                    errors: res.errors,
+                    mode,
+                    stats: res.stats,
+                };
+                if (res.cancelled) {
+                    toast(`已取消，保留已提取的 ${res.entries.length} 条`, 'info', 4000);
+                } else if (!res.entries.length) {
+                    toast('这段素材里没提取到专有名词', 'warning');
+                } else {
+                    toast(`提取完成：${res.entries.length} 条 · 调用 ${res.stats.calls} 次 · 丢弃 ${res.stats.rejected} 条`, 'success', 4000);
+                }
             }
         } catch (err) {
             toast('提取失败：' + err.message, 'error', 6000);
             this.generated = { items: [], errors: [err.message] };
         } finally {
             this.generating = false;
+            this.cancelText = '';
             this.progress = '';
+            this.render();
+        }
+    }
+
+    onExtractProgress(p) {
+        this.progress = p.done >= p.total
+            ? '收尾中…'
+            : `第 ${p.done + 1}/${p.total} 段 · 新词 ${p.terms} · 缓存 ${p.cached} · 丢弃 ${p.rejected} · 调用 ${p.calls}`;
+        const node = this.root?.querySelector('.vl-progress-text');
+        if (node) node.textContent = this.progress;
+        else this.render();
+    }
+
+    cancelExtraction() {
+        if (!this.generating) return;
+        this.cancelled = true;
+        this.cancelText = '正在取消…';
+        const btn = this.root?.querySelector('.vl-cancel-btn');
+        if (btn) {
+            btn.textContent = '正在取消…';
+            btn.disabled = true;
+        }
+        const node = this.root?.querySelector('.vl-progress-text');
+        if (node) node.textContent = '正在取消…（已在飞请求会被中断）';
+        // 双保险：中断独立接口的 fetch + 停下酒馆自己的生成
+        abortExtraction();
+        stopModelCall(this.c.ctx);
+    }
+
+    pruneCache(cache) {
+        const keys = Object.keys(cache || {});
+        if (keys.length <= 600) return cache;
+        const out = {};
+        for (const k of keys.slice(-600)) out[k] = cache[k];
+        return out;
+    }
+
+    async testExtract() {
+        if (this.testingExtract) return;
+        this.testingExtract = true;
+        this.extractTest = '测试中…';
+        this.render();
+        try {
+            const res = await testExtractModel(this.settings);
+            this.extractTest = `连接成功 ${res.ms}ms${res.text ? ` · 返回「${res.text}」` : ''}`;
+        } catch (err) {
+            this.extractTest = '失败：' + err.message;
+        } finally {
+            this.testingExtract = false;
             this.render();
         }
     }
@@ -505,6 +630,7 @@ export class Panel {
             const res = await aiEnrich(this.c.ctx, set.entries, {
                 onProgress: p => { this.progress = `补别名 ${p.done}/${p.total} · ${p.note}`; this.render(); },
                 shouldCancel: () => this.cancelled,
+                call: makeCaller(this.c.ctx, this.settings),
             });
             let merged = 0;
             for (const item of res) {
