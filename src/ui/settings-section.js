@@ -44,6 +44,7 @@ export function mountSettingsSection(controller) {
             h('div', { class: 'vl-row' },
                 h('button', { class: 'vl-btn', onclick: () => controller.panel.open('generate') }, '从角色卡生成词库'),
                 h('button', { class: 'vl-btn', onclick: () => controller.startFromPanel() }, '试说一句'),
+                h('button', { class: 'vl-btn', onclick: () => controller.panel?.correctInput() }, '纠错输入框'),
             ),
             status,
         ),
@@ -53,3 +54,4 @@ export function mountSettingsSection(controller) {
     refresh();
     return section;
 }
+

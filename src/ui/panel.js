@@ -130,6 +130,7 @@ export class Panel {
             }),
             h('button', { class: 'vl-btn vl-primary', onclick: () => this.startDraft(activeSet) }, '＋ 新增词条'),
             h('button', { class: 'vl-btn', onclick: () => this.importFile() }, '导入文件'),
+            h('button', { class: 'vl-btn', onclick: () => this.correctInput(), title: '把输入框里已有的文字用词库纠错（适合用系统语音输入法口述后）' }, '纠错输入框'),
             h('button', { class: 'vl-btn', onclick: () => this.togglePaste() }, '粘贴导入'),
             h('button', { class: 'vl-btn', onclick: () => this.exportMenu() }, '导出'),
         );
@@ -686,6 +687,20 @@ export class Panel {
         }
     }
 
+    /** 把输入框里已有的文字用词库纠错（适合先用系统语音输入法口述）。 */
+    correctInput() {
+        const ta = document.querySelector('#send_textarea');
+        if (!ta) { toast('找不到输入框', 'warning'); return; }
+        const raw = ta.value || '';
+        if (!raw.trim()) { toast('输入框里还没有文字', 'warning'); return; }
+        const res = this.c.correct(raw);
+        if (!res.changed) { toast('词库里没有可纠正的词', 'info'); return; }
+        ta.value = res.text;
+        ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: res.text }));
+        const list = res.fixes.slice(0, 3).map(f => `${f.from}→${f.to}`).join('、');
+        toast(`已纠正 ${res.fixes.length} 处：${list}`, 'success', 5000);
+    }
+
     updateSelectedCount() {
         const g = this.generated;
         if (!g) return;
@@ -1119,6 +1134,8 @@ function mergeInto(base, incoming) {    const map = new Map(base.map(e => [e.ter
     }
     return { entries: [...map.values()], added };
 }
+
+
 
 
 

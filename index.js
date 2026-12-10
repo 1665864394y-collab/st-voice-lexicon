@@ -88,6 +88,7 @@ function boot() {
         save,
         afterLexiconChange,
         effective,
+        correct: text => corrector.correct(text),
         engineName,
         statusText() {
             const stats = lexiconStats(settings.sets);
@@ -508,6 +509,7 @@ try {
     console.error(LOG, '启动失败', err);
     try { globalThis.toastr?.error?.(`语音输入插件启动失败：${err.message}`, '语音输入·词库'); } catch { /* ignore */ }
 }
+
 
 
 
