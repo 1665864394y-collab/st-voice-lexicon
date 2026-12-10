@@ -2,7 +2,7 @@
 import { h, toast, downloadText, pickFile, copyText, formatTime, escapeHtml } from './dom.js';
 import { parseLexicon, exportSetJson, exportTxt, exportCsv, effectiveEntries, createSet, lexiconStats, buildHotwords } from '../lexicon.js';
 import { collectSources, quickExtract, aiEnrich, characterName, inferType } from '../card.js';
-import { runExtraction, testExtractModel, abortExtraction, makeCaller } from '../extract.js';
+import { runExtraction, testExtractModel, abortExtraction, makeCaller, listModels } from '../extract.js';
 import { stopModelCall } from '../ai.js';
 import { syllablesOf } from '../pinyin.js';
 import { browserSupport } from '../asr/browser.js';
@@ -34,6 +34,15 @@ export class Panel {
         this.importText = '';
         this.testingExtract = false;
         this.extractTest = '';
+        this.sources = null;
+        this.sourcesKey = '';
+        this.sourcesLoading = false;
+        this.sourcesError = '';
+        this.sourceQuery = '';
+        this.sourceLimit = 150;
+        this.modelList = null;
+        this.modelListError = '';
+        this.fetchingModels = false;
     }
 
     get settings() {
@@ -46,6 +55,7 @@ export class Panel {
         this.c.hud?.setVisible(false);
         this.root.classList.add('vl-show');
         this.render();
+        if (this.tab === 'generate') this.scanSources();
     }
 
     close() {
@@ -81,7 +91,14 @@ export class Panel {
                 ),
             ),
             h('div', { class: 'vl-tabs' }, ...TABS.map(([id, label]) =>
-                h('button', { class: `vl-tab ${this.tab === id ? 'vl-active' : ''}`, onclick: () => { this.tab = id; this.render(); } }, label))),
+                h('button', {
+                    class: `vl-tab ${this.tab === id ? 'vl-active' : ''}`,
+                    onclick: () => {
+                        this.tab = id;
+                        this.render();
+                        if (id === 'generate') this.scanSources();
+                    },
+                }, label))),
             h('div', { class: 'vl-body' }),
             h('div', { class: 'vl-panel-foot' },
                 h('span', {}, this.c.statusText()),
@@ -376,16 +393,32 @@ export class Panel {
         const cacheCount = Object.keys(this.settings.extract.cache?.[this.c.charKey() || 'default'] || {}).length;
 
         body.append(h('div', { class: 'vl-card' },
-            h('div', { class: 'vl-card-title' }, '素材来源'),
+            h('div', { class: 'vl-card-title' }, '素材来源',
+                h('span', { class: 'vl-muted vl-src-summary' }, this.sourceSummary())),
             h('div', { class: 'vl-hint' }, name ? `当前角色：${name}` : '当前没有选中角色卡；换个素材来源也能用。'),
             h('div', { class: 'vl-checks' },
-                check('角色卡', opts.card, v => { opts.card = v; }),
-                check('内嵌世界书', opts.book, v => { opts.book = v; }),
-                check('绑定的世界书', opts.world, v => { opts.world = v; }),
-                check('最近对话', opts.chat, v => { opts.chat = v; }),
+                check('角色卡', opts.card, v => { opts.card = v; this.scanSources(true); }),
+                check('内嵌世界书', opts.book, v => { opts.book = v; this.scanSources(true); }),
+                check('绑定的世界书', opts.world, v => { opts.world = v; this.scanSources(true); }),
+                check('最近对话', opts.chat, v => { opts.chat = v; this.scanSources(true); }),
                 h('label', { class: 'vl-inline' }, '对话条数',
-                    h('input', { class: 'vl-input vl-num', type: 'number', min: 1, max: 40, value: opts.chatLimit, onchange: ev => { opts.chatLimit = Number(ev.target.value) || 8; } })),
+                    h('input', { class: 'vl-input vl-num', type: 'number', min: 1, max: 40, value: opts.chatLimit, onchange: ev => { opts.chatLimit = Number(ev.target.value) || 8; this.scanSources(true); } })),
             ),
+            h('div', { class: 'vl-row' },
+                h('button', { class: 'vl-btn', disabled: this.sourcesLoading, onclick: () => this.scanSources(true) }, this.sourcesLoading ? '扫描中…' : '重新扫描'),
+                h('button', { class: 'vl-link', onclick: () => { (this.sources || []).forEach(s => { s.checked = true; }); this.refreshSourceList(); } }, '全选'),
+                h('button', { class: 'vl-link', onclick: () => { (this.sources || []).forEach(s => { s.checked = false; }); this.refreshSourceList(); } }, '全不选'),
+                h('button', { class: 'vl-link', onclick: () => { (this.sources || []).forEach(s => { s.checked = s.kind === 'book' || s.kind === 'world'; }); this.refreshSourceList(); } }, '只选世界书'),
+                h('button', { class: 'vl-link', onclick: () => { (this.sources || []).forEach(s => { s.checked = s.kind === 'card'; }); this.refreshSourceList(); } }, '只选角色卡'),
+            ),
+            this.sourcesError ? h('div', { class: 'vl-warn' }, this.sourcesError) : null,
+            h('input', {
+                class: 'vl-input vl-src-search',
+                placeholder: '筛选素材（标题 / 内容关键字）',
+                value: this.sourceQuery,
+                oninput: ev => { this.sourceQuery = ev.target.value; this.sourceLimit = 150; this.refreshSourceList(); },
+            }),
+            h('div', { class: 'vl-src-list' }, this.buildSourceRows()),
             h('div', { class: 'vl-row' },
                 h('button', { class: 'vl-btn', disabled: this.generating, onclick: () => this.runExtract('quick') }, '本地快速提取（0 token）'),
                 h('button', { class: 'vl-btn vl-primary', disabled: this.generating, onclick: () => this.runExtract('ai') }, 'AI 提取（代码 + 模型）'),
@@ -407,7 +440,15 @@ export class Panel {
             ex.provider === 'custom' ? h('div', {},
                 h('div', { class: 'vl-grid2' },
                     field('接口地址', h('input', { class: 'vl-input', value: ex.baseUrl, placeholder: 'https://api.deepseek.com/v1', onchange: ev => { ex.baseUrl = ev.target.value.trim(); this.c.save(); } })),
-                    field('模型名', h('input', { class: 'vl-input', value: ex.model, placeholder: 'deepseek-chat', onchange: ev => { ex.model = ev.target.value.trim(); this.c.save(); } })),
+                    field('模型名', h('div', { class: 'vl-row' },
+                        h('input', { class: 'vl-input vl-grow', value: ex.model, placeholder: 'deepseek-chat', onchange: ev => { ex.model = ev.target.value.trim(); this.c.save(); } }),
+                        h('button', {
+                            class: 'vl-btn',
+                            disabled: this.fetchingModels || !ex.baseUrl,
+                            title: ex.baseUrl ? '从接口拉取模型列表' : '先填接口地址',
+                            onclick: () => this.fetchModels(),
+                        }, this.fetchingModels ? '拉取中…' : '拉取模型'),
+                    )),
                     field('API Key', h('input', { class: 'vl-input', type: 'password', value: ex.apiKey, placeholder: 'sk-…', onchange: ev => { ex.apiKey = ev.target.value.trim(); this.c.save(); } })),
                     field('温度', h('input', { class: 'vl-input vl-num', type: 'number', min: 0, max: 1, step: 0.1, value: ex.temperature, onchange: ev => { ex.temperature = Number(ev.target.value) || 0; this.c.save(); } })),
                 ),
@@ -415,6 +456,22 @@ export class Panel {
                     h('button', { class: 'vl-btn', disabled: this.testingExtract, onclick: () => this.testExtract() }, this.testingExtract ? '测试中…' : '测试连接'),
                     this.extractTest ? h('span', { class: /失败/.test(this.extractTest) ? 'vl-warn' : 'vl-ok' }, this.extractTest) : null,
                 ),
+                this.modelListError ? h('div', { class: 'vl-warn' }, this.modelListError) : null,
+                this.modelList?.length ? h('div', { class: 'vl-row' },
+                    h('span', { class: 'vl-muted' }, `接口模型（${this.modelList.length}）`),
+                    h('select', {
+                        class: 'vl-input vl-grow',
+                        onchange: ev => {
+                            if (!ev.target.value) return;
+                            ex.model = ev.target.value;
+                            this.c.save();
+                            this.render();
+                        },
+                    },
+                        h('option', { value: '' }, '选择一个模型…'),
+                        ...this.modelList.slice(0, 300).map(m => h('option', { value: m, selected: m === ex.model }, m)),
+                    ),
+                ) : null,
                 h('div', { class: 'vl-hint' }, '任何 OpenAI 兼容的 /chat/completions 都行（DeepSeek、通义、硅基流动、本地 llama.cpp…）。建议用便宜快速的小模型：这个任务只输出「词|分类」，不需要强模型。'),
             ) : h('div', { class: 'vl-hint' }, '用酒馆当前聊天模型；如果它很慢/很贵，建议切到独立接口。'),
             h('div', { class: 'vl-row' },
@@ -484,6 +541,108 @@ export class Panel {
         ));
     }
 
+    sourceSummary() {
+        const all = this.sources || [];
+        if (this.sourcesLoading) return '扫描中…';
+        if (!all.length) return '未扫描';
+        const sel = all.filter(s => s.checked);
+        const chars = sel.reduce((n, s) => n + s.text.length, 0);
+        const size = chars >= 10000 ? `${(chars / 10000).toFixed(1)} 万字` : `${chars} 字`;
+        return `共 ${all.length} 条 · 已选 ${sel.length} · ${size}`;
+    }
+
+    filteredSources() {
+        const q = this.sourceQuery.trim();
+        const all = this.sources || [];
+        if (!q) return all;
+        return all.filter(s => s.title.includes(q) || s.text.includes(q));
+    }
+
+    buildSourceRows() {
+        if (this.sourcesLoading) return [h('div', { class: 'vl-empty' }, '正在扫描素材…')];
+        if (!this.sources) return [h('div', { class: 'vl-empty' }, '还没扫描；点「重新扫描」')];
+        if (!this.sources.length) return [h('div', { class: 'vl-empty' }, '没有读到素材：检查角色卡 / 世界书是否勾选对了')];
+        const list = this.filteredSources();
+        if (!list.length) return [h('div', { class: 'vl-empty' }, '没有匹配的素材')];
+        const shown = list.slice(0, this.sourceLimit);
+        const rows = shown.map(s => h('label', { class: 'vl-src' },
+            h('input', {
+                type: 'checkbox',
+                checked: s.checked,
+                onchange: ev => { s.checked = ev.target.checked; this.updateSourceSummary(); },
+            }),
+            h('span', { class: `vl-src-kind vl-kind-${s.kind}` }, KIND_LABEL[s.kind] || '素材'),
+            h('span', { class: 'vl-src-title', title: s.title }, s.title),
+            h('span', { class: 'vl-src-meta' }, `${s.text.length} 字`),
+            h('span', { class: 'vl-src-excerpt', title: s.text.replace(/\s+/g, ' ').slice(0, 220) }, s.text.replace(/\s+/g, ' ').slice(0, 46)),
+        ));
+        if (list.length > shown.length) {
+            rows.push(h('div', { class: 'vl-row vl-center' },
+                h('button', { class: 'vl-btn', onclick: () => { this.sourceLimit += 300; this.refreshSourceList(); } },
+                    `显示更多（还有 ${list.length - shown.length} 条）`)));
+        }
+        return rows;
+    }
+
+    refreshSourceList() {
+        const host = this.root?.querySelector('.vl-src-list');
+        if (host) {
+            host.innerHTML = '';
+            host.append(...this.buildSourceRows());
+        }
+        this.updateSourceSummary();
+    }
+
+    updateSourceSummary() {
+        const node = this.root?.querySelector('.vl-src-summary');
+        if (node) node.textContent = this.sourceSummary();
+    }
+
+    async scanSources(force = false) {
+        if (this.sourcesLoading) return;
+        const key = JSON.stringify(this.c.genOptions) + '|' + this.c.charKey();
+        if (!force && this.sources && this.sourcesKey === key) return;
+        this.sourcesLoading = true;
+        this.sourcesError = '';
+        this.render();
+        try {
+            const list = await collectSources(this.c.ctx, this.c.genOptions);
+            const prev = new Map((this.sources || []).map(s => [s.title, s.checked]));
+            this.sources = list.map(s => ({
+                title: s.title,
+                text: s.text,
+                kind: s.kind || 'book',
+                checked: prev.has(s.title) ? prev.get(s.title) : true,
+            }));
+            this.sourcesKey = key;
+        } catch (err) {
+            this.sourcesError = err.message || String(err);
+            this.sources = [];
+        } finally {
+            this.sourcesLoading = false;
+            this.render();
+        }
+    }
+
+    async fetchModels() {
+        if (this.fetchingModels) return;
+        const ex = this.settings.extract;
+        if (!ex.baseUrl) { toast('先填接口地址', 'warning'); return; }
+        this.fetchingModels = true;
+        this.modelListError = '';
+        this.render();
+        try {
+            this.modelList = await listModels({ baseUrl: ex.baseUrl, apiKey: ex.apiKey });
+            if (!this.modelList.length) this.modelListError = '接口返回了空模型列表';
+        } catch (err) {
+            this.modelList = null;
+            this.modelListError = '拉取失败：' + err.message;
+        } finally {
+            this.fetchingModels = false;
+            this.render();
+        }
+    }
+
     updateSelectedCount() {
         const g = this.generated;
         if (!g) return;
@@ -494,15 +653,20 @@ export class Panel {
 
     async runExtract(mode) {
         if (this.generating) return;
+        if (!this.sources || this.sourcesLoading) await this.scanSources(true);
+        const picked = (this.sources || []).filter(s => s.checked);
+        if (!picked.length) {
+            toast('素材清单里一条都没勾选；先勾上要用的条目', 'warning', 4000);
+            return;
+        }
+        const sources = picked.map(s => ({ title: s.title, text: s.text }));
         this.generating = true;
         this.cancelled = false;
         this.cancelText = '';
-        this.progress = '正在收集素材…';
+        this.progress = `正在处理 ${sources.length} 条素材…`;
         this.generated = null;
         this.render();
         try {
-            const sources = await collectSources(this.c.ctx, this.c.genOptions);
-            if (!sources.length) { toast('没收集到素材：检查一下角色卡/世界书是否选对了', 'warning'); return; }
             if (mode === 'quick') {
                 const entries = quickExtract(sources);
                 this.generated = { items: entries.map(e => ({ ...e, checked: true })), errors: [], mode };
@@ -845,6 +1009,8 @@ export class Panel {
 function field(label, control) {
     return h('label', { class: 'vl-field' }, h('span', { class: 'vl-field-label' }, label), control);
 }
+
+const KIND_LABEL = { card: '角色卡', book: '内嵌世界书', world: '世界书', chat: '对话' };
 
 function check(label, checked, onChange) {
     return h('label', { class: 'vl-check' },

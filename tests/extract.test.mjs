@@ -10,6 +10,7 @@ import {
     localTermsOf,
     chatEndpoint,
     callChat,
+    listModels,
     TYPES,
 } from '../src/extract.js';
 
@@ -200,3 +201,22 @@ test('callChat：成功解析 / 401 报错', async () => {
     await assert.rejects(() => callChat({ baseUrl: base, model: 'm', prompt: 'x', apiKey: 'bad' }), /401/);
     server.close();
 });
+
+test('listModels：拉取并去重排序 / 报错', async () => {
+    const server = http.createServer((req, res) => {
+        if (req.url === '/v1/models') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ data: [{ id: 'qwen-turbo' }, { id: 'deepseek-chat' }, { id: 'deepseek-chat' }] }));
+            return;
+        }
+        res.writeHead(404);
+        res.end('nope');
+    });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const port = server.address().port;
+    const models = await listModels({ baseUrl: `http://127.0.0.1:${port}/v1` });
+    assert.deepEqual(models, ['deepseek-chat', 'qwen-turbo']);
+    await assert.rejects(() => listModels({ baseUrl: '' }), /先填接口地址/);
+    server.close();
+});
+

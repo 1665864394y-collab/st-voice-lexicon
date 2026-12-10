@@ -404,6 +404,39 @@ export function chatEndpoint(baseUrl) {
     return `${base}/v1/chat/completions`;
 }
 
+export function modelsEndpoint(baseUrl) {
+    let base = String(baseUrl || '').trim().replace(/\/+$/, '');
+    if (!base) return '';
+    base = base.replace(/\/chat\/completions$/, '');
+    if (/\/models$/.test(base)) return base;
+    if (/\/v1$/.test(base)) return `${base}/models`;
+    return `${base}/v1/models`;
+}
+
+/** 拉取 OpenAI 兼容接口的模型列表。 */
+export async function listModels({ baseUrl, apiKey }) {
+    const url = modelsEndpoint(baseUrl);
+    if (!url) throw new Error('先填接口地址');
+    let res;
+    try {
+        res = await fetch(url, {
+            headers: { ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
+        });
+    } catch {
+        throw new Error('连不上接口（地址错 / CORS / 服务没开）');
+    }
+    if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        throw new Error(`接口 ${res.status}${body ? '：' + body.slice(0, 120) : ''}`);
+    }
+    const data = await res.json().catch(() => null);
+    const arr = Array.isArray(data) ? data : data?.data;
+    if (!Array.isArray(arr)) throw new Error('返回格式不像 OpenAI 模型列表');
+    const ids = arr.map(x => (typeof x === 'string' ? x : x?.id)).filter(Boolean);
+    if (!ids.length) throw new Error('接口返回了空模型列表');
+    return [...new Set(ids)].sort((a, b) => String(a).localeCompare(String(b)));
+}
+
 let activeControllers = new Set();
 
 export function abortExtraction() {

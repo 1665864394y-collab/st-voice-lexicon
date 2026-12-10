@@ -979,3 +979,86 @@
     line-height: 1.5;
 }
 
+
+.vl-src-search {
+    margin-top: 8px;
+}
+
+.vl-src-list {
+    max-height: 300px;
+    overflow: auto;
+    border: 1px solid var(--vl-border);
+    border-radius: 10px;
+    margin-top: 8px;
+}
+
+.vl-src {
+    display: grid;
+    grid-template-columns: 18px 84px minmax(110px, 1.1fr) 52px minmax(110px, 1.5fr);
+    gap: 8px;
+    align-items: center;
+    padding: 4px 9px;
+    font-size: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.04);
+    cursor: pointer;
+}
+
+.vl-src:first-child {
+    border-top: none;
+}
+
+.vl-src:hover {
+    background: rgba(255, 255, 255, 0.045);
+}
+
+.vl-src input {
+    accent-color: #7c8cff;
+}
+
+.vl-src-kind {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    text-align: center;
+    color: #c7d2fe;
+    background: rgba(124, 140, 255, 0.14);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vl-kind-card {
+    color: #fcd34d;
+    background: rgba(252, 211, 77, 0.12);
+}
+
+.vl-kind-world {
+    color: #a7f3d0;
+    background: rgba(167, 243, 208, 0.1);
+}
+
+.vl-kind-chat {
+    color: #fca5a5;
+    background: rgba(252, 165, 165, 0.1);
+}
+
+.vl-src-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vl-src-meta {
+    color: var(--vl-dim);
+    text-align: right;
+    font-size: 10.5px;
+}
+
+.vl-src-excerpt {
+    color: var(--vl-dim);
+    font-size: 10.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+

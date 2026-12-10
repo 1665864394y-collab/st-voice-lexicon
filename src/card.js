@@ -135,7 +135,7 @@ export async function collectSources(ctx, options = {}) {
             ['历史后指令', pick('post_history_instructions')],
         ];
         for (const [title, text] of fields) {
-            if (text) sources.push({ title: `角色卡·${title}`, text });
+            if (text) sources.push({ title: `角色卡·${title}`, text, kind: 'card' });
         }
     }
 
@@ -148,7 +148,7 @@ export async function collectSources(ctx, options = {}) {
             const keysRaw = entry.keys ?? entry.key ?? [];
             const keys = Array.isArray(keysRaw) ? keysRaw.join('、') : String(keysRaw || '');
             const text = [keys && `关键词：${keys}`, content].filter(Boolean).join('\n');
-            if (text.trim()) sources.push({ title: `内嵌世界书·${title || '条目'}`, text: text.slice(0, 6000) });
+            if (text.trim()) sources.push({ title: `内嵌世界书·${title || '条目'}`, text: text.slice(0, 6000), kind: 'book' });
         }
     }
 
@@ -170,7 +170,7 @@ export async function collectSources(ctx, options = {}) {
                     const keys = Array.isArray(keysRaw) ? keysRaw.join('、') : String(keysRaw || '');
                     const text = [keys && `关键词：${keys}`, String(entry.content || '')].filter(Boolean).join('\n');
                     const title = String(entry.comment || name).split('\n')[0].slice(0, 40);
-                    if (text.trim()) sources.push({ title: `世界书·${title}`, text: text.slice(0, 6000) });
+                    if (text.trim()) sources.push({ title: `世界书·${title}`, text: text.slice(0, 6000), kind: 'world' });
                 }
             } catch (err) {
                 console.warn('[voice-lexicon] 读取世界书失败', name, err);
@@ -184,7 +184,7 @@ export async function collectSources(ctx, options = {}) {
             .map(m => String(m?.mes || '').slice(0, 900))
             .filter(Boolean)
             .join('\n');
-        if (text.trim()) sources.push({ title: '最近对话', text });
+        if (text.trim()) sources.push({ title: '最近对话', text, kind: 'chat' });
     }
 
     return sources;
@@ -339,3 +339,7 @@ export async function aiEnrich(ctx, entries, { onProgress, shouldCancel, batch =
     onProgress?.({ phase: 'enrich', done: list.length, total: list.length, note: '完成' });
     return out;
 }
+
+
+
+
