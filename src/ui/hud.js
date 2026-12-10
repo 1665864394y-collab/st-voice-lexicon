@@ -47,6 +47,9 @@ export class Hud {
         this.ball.addEventListener('pointermove', ev => this.onPointerMove(ev));
         this.ball.addEventListener('pointerup', ev => this.onPointerUp(ev));
         this.ball.addEventListener('pointercancel', ev => this.onPointerUp(ev));
+        // 不让点击冒泡到酒馆的全局处理（有些主题会在这里让输入框失焦）
+        this.ball.addEventListener('mousedown', ev => { ev.preventDefault(); ev.stopPropagation(); });
+        this.ball.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); });
         this.ball.addEventListener('contextmenu', ev => { ev.preventDefault(); this.handlers.onOpenPanel?.(); });
         this.ball.addEventListener('keydown', ev => {
             if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); this.handlers.onToggle?.(); }
@@ -75,6 +78,7 @@ export class Hud {
         if (ev.button !== 0) return;
         // 别让悬浮球抢走输入框焦点（否则光标会跳出去）
         ev.preventDefault();
+        ev.stopPropagation();
         const r = this.ball.getBoundingClientRect();
         this.drag = { id: ev.pointerId, dx: ev.clientX - r.left, dy: ev.clientY - r.top, startX: ev.clientX, startY: ev.clientY };
         this.moved = false;
@@ -108,6 +112,7 @@ export class Hud {
         clearTimeout(this.longPressTimer);
         this.longPressTimer = null;
         const wasClick = !this.moved;
+        ev.stopPropagation();
         this.drag = null;
         try { this.ball.releasePointerCapture?.(ev.pointerId); } catch { /* ignore */ }
         if (wasClick) this.handlers.onToggle?.();
@@ -205,3 +210,4 @@ function micSvg() {
       <path d="M12 18v3"/>
     </svg>`;
 }
+

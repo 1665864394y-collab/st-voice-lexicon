@@ -173,9 +173,27 @@ function boot() {
     const panel = new Panel(controller);
     controller.panel = panel;
 
+    /** 录音刚开始时，若焦点被别的东西抢走（body/悬浮球），把光标拉回输入框。 */
+    function keepInputFocus(caret, duration = 1600) {
+        if (!caret?.ta) return;
+        const t0 = performance.now();
+        const tick = () => {
+            if (state !== 'listening') return;
+            const active = document.activeElement;
+            const stray = !active || active === document.body || active.classList?.contains('vl-ball');
+            if (stray && document.contains(caret.ta)) {
+                try {
+                    caret.ta.focus({ preventScroll: true });
+                    caret.ta.setSelectionRange(caret.start, caret.end);
+                } catch { /* ignore */ }
+            }
+            if (performance.now() - t0 < duration) setTimeout(tick, 120);
+        };
+        setTimeout(tick, 0);
+    }
+
     async function start(source) {
-        if (state !== 'idle') return;
-        if (!settings.enabled) { toast('语音输入已在设置里关掉了', 'warning'); return; }
+        if (state !== 'idle') return;        if (!settings.enabled) { toast('语音输入已在设置里关掉了', 'warning'); return; }
         const kind = resolveEngine(settings);
         if (kind === 'whisper' && !normalizeEndpoint(settings.whisper.baseUrl, settings.whisper.protocol, settings.whisper.model)) {
             toast('还没填 Whisper 接口地址，先在面板「识别」里配置', 'warning', 5000);
@@ -197,6 +215,8 @@ function boot() {
                 ta.setSelectionRange(start, end);
             } catch { /* ignore */ }
         }
+        // 有些主题/脚本会在点击时让输入框失焦：录音开始后 1.6 秒内把焦点拉回来
+        if (caret) keepInputFocus(caret);
         session = { source, kind, raw: '', partial: '', at: Date.now(), caret };
         state = 'listening';
         hud.setState('listening', source === 'longpress' ? '松开结束 · 正在听' : '正在听…（再点悬浮球结束）');
