@@ -83,7 +83,7 @@ function boot() {
     const controller = {
         get ctx() { return ctxNow(); },
         get settings() { return settings; },
-        genOptions: { card: true, book: true, world: false, chat: false, chatLimit: 8 },
+        genOptions: { card: true, book: true, world: false, chat: false, chatLimit: 8, characterId: null },
         get state() { return state; },
         save,
         afterLexiconChange,
@@ -93,9 +93,10 @@ function boot() {
             const stats = lexiconStats(settings.sets);
             return `${state === 'idle' ? '待命' : state === 'listening' ? '正在听' : '识别中'} · ${stats.effective} 条生效词条 · ${engineName()}`;
         },
-        charKey() {
+        charKey(characterId) {
             const c = ctxNow();
-            const ch = c.characters?.[c.characterId];
+            const chid = characterId === 0 || characterId ? characterId : c.characterId;
+            const ch = c.characters?.[chid];
             return String(ch?.avatar || ch?.data?.name || ch?.name || '');
         },
         applyTriggerSettings() {

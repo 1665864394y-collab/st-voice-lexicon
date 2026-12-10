@@ -387,15 +387,41 @@ export class Panel {
     /* ------------------------------ 生成 ------------------------------ */
 
     renderGenerate(body) {
-        const name = characterName(this.c.ctx);
         const opts = this.c.genOptions;
+        const ctx = this.c.ctx;
+        const chars = (ctx?.characters?.length ? ctx.characters : null)
+            || (typeof ctx?.getCharacters === 'function' ? ctx.getCharacters() : [])
+            || [];
+        const currentId = ctx?.characterId;
+        const chosen = opts.characterId ?? null;
+        const name = characterName(ctx, chosen);
         const ex = this.settings.extract;
-        const cacheCount = Object.keys(this.settings.extract.cache?.[this.c.charKey() || 'default'] || {}).length;
+        const cacheCount = Object.keys(this.settings.extract.cache?.[this.c.charKey(chosen) || 'default'] || {}).length;
 
         body.append(h('div', { class: 'vl-card' },
             h('div', { class: 'vl-card-title' }, '素材来源',
                 h('span', { class: 'vl-muted vl-src-summary' }, this.sourceSummary())),
-            h('div', { class: 'vl-hint' }, name ? `当前角色：${name}` : '当前没有选中角色卡；换个素材来源也能用。'),
+            h('div', { class: 'vl-row' },
+                h('span', { class: 'vl-field-label' }, '角色卡'),
+                h('select', {
+                    class: 'vl-input vl-grow',
+                    onchange: ev => {
+                        const picked = ev.target.value === '' ? null : Number(ev.target.value);
+                        opts.characterId = picked;
+                        this.settings.extract.lastCharacterId = picked;
+                        this.c.save();
+                        this.sourceQuery = '';
+                        this.scanSources(true);
+                    },
+                },
+                    h('option', { value: '' }, '（不绑定角色卡，只读当前聊天）'),
+                    ...chars.map((ch, i) => h('option', {
+                        value: i,
+                        selected: String(chosen) === String(i),
+                    }, `${ch.name || ch?.data?.name || '未命名'}${String(i) === String(currentId) ? ' · 当前聊天' : ''}`)),
+                ),
+            ),
+            h('div', { class: 'vl-hint' }, name ? `当前读取：${name}` : '没有选中角色卡；可以选一张卡，直接读它内嵌世界书的条目（不需要先进聊天）。'),
             h('div', { class: 'vl-checks' },
                 check('角色卡', opts.card, v => { opts.card = v; this.scanSources(true); }),
                 check('内嵌世界书', opts.book, v => { opts.book = v; this.scanSources(true); }),
@@ -486,7 +512,7 @@ export class Panel {
             ),
             h('div', { class: 'vl-row' },
                 h('span', { class: 'vl-muted' }, `当前角色缓存：${cacheCount} 段`),
-                h('button', { class: 'vl-link', onclick: () => { this.settings.extract.cache[this.c.charKey() || 'default'] = {}; this.c.save(); this.render(); } }, '清除缓存'),
+                h('button', { class: 'vl-link', onclick: () => { this.settings.extract.cache[this.c.charKey(this.c.genOptions.characterId) || 'default'] = {}; this.c.save(); this.render(); } }, '清除缓存'),
             ),
         ));
 
@@ -566,7 +592,7 @@ export class Panel {
             const c = this.c.ctx;
             const noChar = c?.characterId === undefined || c?.characterId === null || c?.characterId === '';
             return [h('div', { class: 'vl-empty' }, noChar
-                ? '当前没有选中角色（欢迎页？先打开一个角色聊天），也没有可读的对话素材'
+                ? '当前不在角色聊天里；在上面选一张角色卡，就能直接读它内嵌的世界书条目'
                 : '没有读到素材：确认勾选了角色卡 / 内嵌世界书，且这个角色卡确实带世界书')];
         }
         const list = this.filteredSources();
@@ -607,7 +633,16 @@ export class Panel {
 
     async scanSources(force = false) {
         if (this.sourcesLoading) return;
-        const key = JSON.stringify(this.c.genOptions) + '|' + this.c.charKey();
+        const ctx = this.c.ctx;
+        const currentId = ctx?.characterId;
+        // 不在角色聊天里时，自动恢复上次选的角色卡，避免一进来就是 0 条
+        if ((this.c.genOptions.characterId === null || this.c.genOptions.characterId === undefined)
+            && (currentId === null || currentId === undefined || currentId === '')
+            && this.settings.extract.lastCharacterId !== null
+            && this.settings.extract.lastCharacterId !== undefined) {
+            this.c.genOptions.characterId = this.settings.extract.lastCharacterId;
+        }
+        const key = JSON.stringify(this.c.genOptions) + '|' + this.c.charKey(this.c.genOptions.characterId);
         if (!force && this.sources && this.sourcesKey === key) return;
         this.sourcesLoading = true;
         this.sourcesError = '';
@@ -680,7 +715,7 @@ export class Panel {
                 if (!entries.length) toast('本地提取没找到词条，试试 AI 提取', 'warning');
             } else {
                 const cfg = this.settings.extract;
-                const charKey = this.c.charKey() || 'default';
+                const charKey = this.c.charKey(this.c.genOptions.characterId) || 'default';
                 const cache = cfg.cache?.[charKey] || {};
                 const res = await runExtraction({
                     ctx: this.c.ctx,
@@ -770,8 +805,8 @@ export class Panel {
         const items = (this.generated?.items || []).filter(x => x.checked);
         if (!items.length) return;
         if (asNew) {
-            const name = characterName(this.c.ctx) || '生成';
-            const set = createSet({ name: `${name}·词库`, source: 'llm', charKey: this.c.charKey(), entries: items });
+            const name = characterName(this.c.ctx, this.c.genOptions.characterId) || '生成';
+            const set = createSet({ name: `${name}·词库`, source: 'llm', charKey: this.c.charKey(this.c.genOptions.characterId), entries: items });
             this.settings.sets.push(set);
             this.settings.activeSetId = set.id;
             toast(`已创建「${set.name}」：${set.entries.length} 条`, 'success');
@@ -1070,4 +1105,7 @@ function mergeInto(base, incoming) {    const map = new Map(base.map(e => [e.ter
     }
     return { entries: [...map.values()], added };
 }
+
+
+
 

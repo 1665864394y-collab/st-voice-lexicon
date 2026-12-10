@@ -44,23 +44,23 @@ function push(list, seen, term, type = '') {
     list.push(makeEntry({ term: t, type: type || inferType(t) }));
 }
 
-/** 取当前角色卡对象（兼容不同版本字段）。 */
-export function currentCharacter(ctx) {
+/** 取角色卡对象；characterId 可显式指定（不依赖当前聊天）。 */
+export function currentCharacter(ctx, characterId) {
     let c = ctx;
-    // getContext() 快照里的 characterId 可能过期，拿不到时现取一次
     if (!c || c.characterId === undefined || c.characterId === null || c.characterId === '') {
         try {
             const fresh = globalThis.SillyTavern?.getContext?.();
             if (fresh) c = fresh;
         } catch { /* ignore */ }
     }
-    const chid = c?.characterId ?? c?.this_chid;
+    const explicit = characterId === 0 || characterId ? characterId : null;
+    const chid = explicit !== null ? explicit : (c?.characterId ?? c?.this_chid);
     if (chid === undefined || chid === null || chid === '') return null;
     return c?.characters?.[chid] ?? null;
 }
 
-export function characterName(ctx) {
-    const ch = currentCharacter(ctx);
+export function characterName(ctx, characterId) {
+    const ch = currentCharacter(ctx, characterId);
     const data = ch?.data ?? ch;
     return data?.name || ch?.name || '';
 }
@@ -116,9 +116,9 @@ export async function readCardFile(avatar) {
 
 /** 收集素材。 */
 export async function collectSources(ctx, options = {}) {
-    const opts = { card: true, book: true, world: false, chat: false, chatLimit: 8, ...options };
+    const opts = { card: true, book: true, world: false, chat: false, chatLimit: 8, characterId: null, ...options };
     const sources = [];
-    const ch = currentCharacter(ctx);
+    const ch = currentCharacter(ctx, opts.characterId);
     const data = (ch?.data ?? ch) || {};
 
     // 酒馆可能没把内嵌世界书挂到角色对象上（转存 world 文件失败时），此时回到卡 PNG 读
