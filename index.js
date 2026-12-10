@@ -103,7 +103,7 @@ function boot() {
         applyTriggerSettings() {
             save();
             hud.setVisible(settings.enabled && settings.trigger.floating !== false);
-            hud.setQuickVisible(settings.enabled && settings.trigger.floating !== false && settings.trigger.quickFix !== false);
+            hud.setQuickVisible(settings.enabled && settings.trigger.quickFix !== false);
         },
         correctInput() {
             const ta = document.querySelector('#send_textarea');
@@ -222,6 +222,7 @@ function boot() {
         },
         onOpenPanel: () => panel?.open(),
         onQuickFix: () => controller.correctInput(),
+        onQuickPosition: (x, y) => { settings.floating.quickX = x; settings.floating.quickY = y; save(); },
         onHoldStart: () => start('ball'),
         onHoldEnd: () => stop(),
         onPosition: (x, y) => { settings.floating.x = x; settings.floating.y = y; save(); },
@@ -504,7 +505,7 @@ function boot() {
         ensurePinyin();
         hud.mount(settings);
         hud.setVisible(settings.enabled && settings.trigger.floating !== false);
-        hud.setQuickVisible(settings.enabled && settings.trigger.floating !== false && settings.trigger.quickFix !== false);
+        hud.setQuickVisible(settings.enabled && settings.trigger.quickFix !== false);
         mountSettingsSection(controller);
         mountWandMenu();
         bindLongPress();
@@ -550,6 +551,7 @@ try {
     console.error(LOG, '启动失败', err);
     try { globalThis.toastr?.error?.(`语音输入插件启动失败：${err.message}`, '语音输入·词库'); } catch { /* ignore */ }
 }
+
 
 
 

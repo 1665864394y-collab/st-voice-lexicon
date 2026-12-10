@@ -57,11 +57,21 @@ export class Hud {
         });
 
         this.quick = h('div', { class: 'vl-quick', title: '纠错输入框（不打开面板）', role: 'button' }, '纠');
-        this.quick.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); });
+        this.quickPos = {
+            x: settings?.floating?.quickX ?? 0.9,
+            y: settings?.floating?.quickY ?? 0.68,
+        };
+        this.quickDrag = null;
+        this.quickMoved = false;
+        this.quick.addEventListener('pointerdown', ev => this.onQuickPointerDown(ev));
+        this.quick.addEventListener('pointermove', ev => this.onQuickPointerMove(ev));
+        this.quick.addEventListener('pointerup', ev => this.onQuickPointerUp(ev));
+        this.quick.addEventListener('pointercancel', ev => this.onQuickPointerUp(ev));
         this.quick.addEventListener('mousedown', ev => { ev.preventDefault(); ev.stopPropagation(); });
         this.quick.addEventListener('click', ev => {
             ev.preventDefault();
             ev.stopPropagation();
+            if (this.quickMoved) { this.quickMoved = false; return; }
             this.handlers.onQuickFix?.();
         });
         document.body.append(this.ball);
@@ -156,13 +166,59 @@ export class Hud {
 
     positionQuick() {
         if (!this.quick || !this.ball) return;
-        const r = this.ball.getBoundingClientRect();
         const size = 30;
-        let left = r.left - size - 8;
-        if (left < 4) left = r.right + 8;
-        const top = r.top + (r.height - size) / 2;
-        this.quick.style.left = `${Math.max(4, Math.min(window.innerWidth - size - 4, left))}px`;
-        this.quick.style.top = `${Math.max(4, Math.min(window.innerHeight - size - 4, top))}px`;
+        const ballShown = this.ball.style.display !== 'none';
+        if (ballShown) {
+            const r = this.ball.getBoundingClientRect();
+            let left = r.left - size - 8;
+            if (left < 4) left = r.right + 8;
+            const top = r.top + (r.height - size) / 2;
+            this.quick.style.left = `${Math.max(4, Math.min(window.innerWidth - size - 4, left))}px`;
+            this.quick.style.top = `${Math.max(4, Math.min(window.innerHeight - size - 4, top))}px`;
+            return;
+        }
+        const maxX = Math.max(1, window.innerWidth - size - 8);
+        const maxY = Math.max(1, window.innerHeight - size - 8);
+        const left = Math.max(8, Math.min(maxX, (this.quickPos?.x ?? 0.9) * maxX));
+        const top = Math.max(8, Math.min(maxY, (this.quickPos?.y ?? 0.68) * maxY));
+        this.quick.style.left = `${left}px`;
+        this.quick.style.top = `${top}px`;
+    }
+
+    onQuickPointerDown(ev) {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const r = this.quick.getBoundingClientRect();
+        this.quickDrag = { id: ev.pointerId, dx: ev.clientX - r.left, dy: ev.clientY - r.top, sx: ev.clientX, sy: ev.clientY };
+        this.quickMoved = false;
+        try { this.quick.setPointerCapture?.(ev.pointerId); } catch { /* ignore */ }
+    }
+
+    onQuickPointerMove(ev) {
+        if (!this.quickDrag || ev.pointerId !== this.quickDrag.id) return;
+        const dist = Math.hypot(ev.clientX - this.quickDrag.sx, ev.clientY - this.quickDrag.sy);
+        if (!this.quickMoved && dist < 4) return;
+        this.quickMoved = true;
+        const size = this.quick.offsetWidth || 30;
+        const left = Math.max(4, Math.min(window.innerWidth - size - 4, ev.clientX - this.quickDrag.dx));
+        const top = Math.max(4, Math.min(window.innerHeight - size - 4, ev.clientY - this.quickDrag.dy));
+        this.quick.style.left = `${left}px`;
+        this.quick.style.top = `${top}px`;
+    }
+
+    onQuickPointerUp(ev) {
+        if (!this.quickDrag || ev.pointerId !== this.quickDrag.id) return;
+        ev.stopPropagation();
+        this.quickDrag = null;
+        try { this.quick.releasePointerCapture?.(ev.pointerId); } catch { /* ignore */ }
+        if (!this.quickMoved) return;
+        const r = this.quick.getBoundingClientRect();
+        const size = r.width || 30;
+        const fx = r.left / Math.max(1, window.innerWidth - size);
+        const fy = r.top / Math.max(1, window.innerHeight - size);
+        this.quickPos = { x: Math.max(0, Math.min(1, fx)), y: Math.max(0, Math.min(1, fy)) };
+        this.handlers.onQuickPosition?.(this.quickPos.x, this.quickPos.y);
     }
 
     savePosition() {
@@ -174,18 +230,20 @@ export class Hud {
 
     setVisible(visible) {
         if (this.ball) this.ball.style.display = visible ? '' : 'none';
-        if (this.quick) {
-            const show = visible && this.quickEnabled !== false;
-            this.quick.style.display = show ? '' : 'none';
-            if (show) this.positionQuick();
-        }
+        // 「纠」按钮是独立悬浮窗，不跟着悬浮球一起显示/隐藏
+        this.positionQuick();
     }
 
     setQuickVisible(visible) {
         this.quickEnabled = !!visible;
         if (!this.quick) return;
-        this.quick.style.display = visible && this.ball?.style.display !== 'none' ? '' : 'none';
+        this.quick.style.display = visible ? '' : 'none';
         if (visible) this.positionQuick();
+    }
+
+    hideAll() {
+        if (this.ball) this.ball.style.display = 'none';
+        if (this.quick) this.quick.style.display = 'none';
     }
 
     setState(state, hint = '') {

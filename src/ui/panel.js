@@ -52,7 +52,7 @@ export class Panel {
     open(tab) {
         if (tab) this.tab = tab;
         if (!this.root) this.mount();
-        this.c.hud?.setVisible(false);
+        this.c.hud?.hideAll();
         this.root.classList.add('vl-show');
         this.render();
         if (this.tab === 'generate') this.scanSources();
@@ -60,7 +60,7 @@ export class Panel {
 
     close() {
         this.root?.classList.remove('vl-show');
-        if (this.c.settings?.trigger?.floating !== false) this.c.hud?.setVisible(true);
+        this.c.applyTriggerSettings?.();
     }
 
     mount() {
@@ -931,9 +931,9 @@ export class Panel {
                 h('label', { class: 'vl-inline' }, '长按',
                     h('input', { class: 'vl-input vl-num', type: 'number', min: 200, max: 2000, step: 50, value: t.longPressMs, onchange: ev => { t.longPressMs = Number(ev.target.value) || 450; this.c.applyTriggerSettings(); } }), '毫秒'),
                 check('显示悬浮球', t.floating, v => { t.floating = v; this.c.applyTriggerSettings(); }),
-                check('悬浮球旁显示「纠」按钮', t.quickFix !== false, v => { t.quickFix = v; this.c.applyTriggerSettings(); this.render(); }),
+                check('显示快捷纠错「纠」按钮（独立悬浮）', t.quickFix !== false, v => { t.quickFix = v; this.c.applyTriggerSettings(); this.render(); }),
             ),
-            h('div', { class: 'vl-hint' }, `快捷键：${t.hotkey}（按住说，松开插入）；悬浮球：点击开始/结束。桌面长按悬浮球打开面板；触屏长按悬浮球 = 按住说话。「长按输入框」只在鼠标设备上启用（触屏会被系统选字占用）。`),
+            h('div', { class: 'vl-hint' }, `快捷键：${t.hotkey}（按住说，松开插入）。语音球和「纠」按钮是两个独立的悬浮窗，可以单独开关、单独拖动。「长按输入框」只在鼠标设备上启用（触屏会被系统选字占用）。`),
         ));
 
         const hot = buildHotwords(this.c.effective(), { limit: 200, maxChars: 900 });

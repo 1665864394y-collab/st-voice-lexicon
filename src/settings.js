@@ -3,7 +3,7 @@ import { mergeEntries, createSet, MAX_ENTRIES } from './lexicon.js';
 
 export const MODULE = 'st-voice-lexicon';
 export const VERSION = 2;
-export const EXT_VERSION = '0.4.6';
+export const EXT_VERSION = '0.4.7';
 
 export function defaultSettings() {
     return {
@@ -19,7 +19,7 @@ export function defaultSettings() {
             hotkey: 'Alt+KeyV',
             maxSeconds: 180,
         },
-        floating: { x: 0.94, y: 0.74, size: 54, opacity: 0.95 },
+        floating: { x: 0.94, y: 0.74, quickX: 0.9, quickY: 0.68, size: 54, opacity: 0.95 },
         whisper: {
             protocol: 'openai', // openai | whispercpp
             baseUrl: '',
@@ -122,6 +122,7 @@ export function rememberSession(settings, record) {
     settings.stats.chars = (settings.stats.chars || 0) + (record.text || '').length;
     settings.stats.fixes = (settings.stats.fixes || 0) + (record.fixes?.length || 0);
 }
+
 
 
 
