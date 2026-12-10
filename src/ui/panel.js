@@ -925,7 +925,7 @@ export class Panel {
                     h('input', { class: 'vl-input vl-num', type: 'number', min: 200, max: 2000, step: 50, value: t.longPressMs, onchange: ev => { t.longPressMs = Number(ev.target.value) || 450; this.c.applyTriggerSettings(); } }), '毫秒'),
                 check('显示悬浮球', t.floating, v => { t.floating = v; this.c.applyTriggerSettings(); }),
             ),
-            h('div', { class: 'vl-hint' }, `快捷键：${t.hotkey}（按住说，松开插入）；悬浮球：点击开始/结束，长按打开面板。`),
+            h('div', { class: 'vl-hint' }, `快捷键：${t.hotkey}（按住说，松开插入）；悬浮球：点击开始/结束。桌面长按悬浮球打开面板；触屏长按悬浮球 = 按住说话。「长按输入框」只在鼠标设备上启用（触屏会被系统选字占用）。`),
         ));
 
         const hot = buildHotwords(this.c.effective(), { limit: 200, maxChars: 900 });
@@ -964,7 +964,9 @@ export class Panel {
                 h('button', { class: 'vl-btn', onclick: () => this.micTest() }, '测试麦克风'),
                 h('button', { class: 'vl-btn', onclick: () => this.c.startFromPanel() }, '试一段语音'),
                 h('button', { class: 'vl-btn', onclick: () => { this.c.afterLexiconChange(); toast('已重建索引'); } }, '重建纠错索引'),
+                h('button', { class: 'vl-btn', onclick: () => this.copyDiagnose() }, '复制诊断信息'),
             ),
+            h('div', { class: 'vl-hint' }, '测试麦克风不可用时：先看页面地址是不是 localhost / HTTPS（手机用局域网 IP 的 http 打开时，浏览器会直接禁用麦克风）；再看系统与浏览器的麦克风权限。这不是插件能绕过的限制。'),
             this.micResult ? h('div', { class: this.micResult.ok ? 'vl-ok' : 'vl-warn' }, this.micResult.text) : null,
         ));
 
@@ -986,6 +988,17 @@ export class Panel {
         ));
     }
 
+    async copyDiagnose() {
+        const info = {
+            url: location.href,
+            ua: navigator.userAgent,
+            version: EXT_VERSION,
+            diagnose: this.c.diagnose?.(),
+            mic: this.micResult?.text || '（没测过）',
+        };
+        const ok = await copyText(JSON.stringify(info, null, 2));
+        toast(ok ? '诊断信息已复制' : '复制失败', ok ? 'success' : 'warning');
+    }
     async micTest() {
         this.micResult = { ok: true, text: '正在请求麦克风…' };
         this.render();
@@ -1106,6 +1119,9 @@ function mergeInto(base, incoming) {    const map = new Map(base.map(e => [e.ter
     }
     return { entries: [...map.values()], added };
 }
+
+
+
 
 
 

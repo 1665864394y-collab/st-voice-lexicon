@@ -108,7 +108,31 @@ function boot() {
             start('panel');
         },
         async testMic() {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (!window.isSecureContext) {
+                throw new Error('当前页面不是安全上下文（HTTP 地址）。浏览器会直接禁用麦克风——手机通过局域网 IP 打开酒馆时就是这个原因。请改用 localhost 或 HTTPS 访问（或手机端 App）。');
+            }
+            if (!navigator.mediaDevices?.getUserMedia) {
+                throw new Error('这个浏览器/页面没有 getUserMedia（可能被安全策略或权限策略禁用）');
+            }
+            let permission = 'unknown';
+            try {
+                permission = (await navigator.permissions.query({ name: 'microphone' })).state;
+            } catch { /* ignore */ }
+            if (permission === 'denied') {
+                throw new Error('麦克风权限被拒绝：点地址栏的锁/摄像头图标改回「允许」，或到系统设置里给浏览器/应用打开麦克风，然后刷新页面');
+            }
+            let stream;
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            } catch (err) {
+                const map = {
+                    NotAllowedError: '麦克风权限被拒绝（NotAllowedError）',
+                    SecurityError: '安全策略阻止了麦克风（SecurityError）',
+                    NotFoundError: '没有检测到麦克风设备（NotFoundError）',
+                    NotReadableError: '麦克风被其它程序占用或无法读取（NotReadableError）',
+                };
+                throw new Error(map[err.name] || `${err.name}: ${err.message}`);
+            }
             const track = stream.getAudioTracks()[0];
             const label = track?.label || '';
             let peak = 0;
@@ -131,7 +155,7 @@ function boot() {
                 console.warn(LOG, '电平检测失败', err);
             }
             stream.getTracks().forEach(t => t.stop());
-            return { label, peak: peak.toFixed(2) };
+            return { label, peak: peak.toFixed(2), permission, secure: window.isSecureContext };
         },
         async testWhisper() {
             const w = settings.whisper;
@@ -143,6 +167,8 @@ function boot() {
             return {
                 版本: EXT_VERSION,
                 浏览器内核: navigator.userAgent.includes('Edg/') ? 'Edge WebView2' : navigator.userAgent.slice(0, 60),
+                安全上下文: window.isSecureContext ? '是（可用麦克风）' : '否（HTTP 页面，浏览器禁用麦克风）',
+                getUserMedia: navigator.mediaDevices?.getUserMedia ? '可用' : '不可用',
                 浏览器语音识别: browserSupport() ? '可用' : '不可用',
                 录音API: typeof MediaRecorder === 'function' ? '可用' : '不可用',
                 拼音表: isPinyinReady() ? `已加载（${pinyinMeta?.chars ?? '?'} 字）` : getPinyinError() ? '加载失败（只用字形）' : '加载中',
@@ -166,6 +192,8 @@ function boot() {
             else toast('撤销失败：输入框内容已经变了', 'warning');
         },
         onOpenPanel: () => panel?.open(),
+        onHoldStart: () => start('ball'),
+        onHoldEnd: () => stop(),
         onPosition: (x, y) => { settings.floating.x = x; settings.floating.y = y; save(); },
     });
     controller.hud = hud;
@@ -194,6 +222,10 @@ function boot() {
 
     async function start(source) {
         if (state !== 'idle') return;        if (!settings.enabled) { toast('语音输入已在设置里关掉了', 'warning'); return; }
+        if (!window.isSecureContext) {
+            toast('当前页面是 HTTP 地址，浏览器会禁用麦克风和语音识别。手机通过局域网 IP 打开酒馆时无法录音，请改用 localhost 或 HTTPS。', 'error', 9000);
+            return;
+        }
         const kind = resolveEngine(settings);
         if (kind === 'whisper' && !normalizeEndpoint(settings.whisper.baseUrl, settings.whisper.protocol, settings.whisper.model)) {
             toast('还没填 Whisper 接口地址，先在面板「识别」里配置', 'warning', 5000);
@@ -219,7 +251,7 @@ function boot() {
         if (caret) keepInputFocus(caret);
         session = { source, kind, raw: '', partial: '', at: Date.now(), caret };
         state = 'listening';
-        hud.setState('listening', source === 'longpress' ? '松开结束 · 正在听' : '正在听…（再点悬浮球结束）');
+        hud.setState('listening', source === 'longpress' || source === 'ball' ? '松开结束 · 正在听' : '正在听…（再点悬浮球结束）');
         updateStatus();
 
         const common = {
@@ -329,6 +361,8 @@ function boot() {
 
     /* ---------------- 长按输入框 ---------------- */
     function bindLongPress() {
+        // 触屏上长按输入框会被系统的文本选择/放大镜占用，改用悬浮球按住说话
+        if (window.matchMedia?.('(pointer: coarse)')?.matches) return;
         document.addEventListener('pointerdown', ev => {
             if (!settings.enabled || !settings.trigger.longPress) return;
             if (ev.button !== 0 || ev.isPrimary === false) return;
@@ -470,6 +504,8 @@ try {
     console.error(LOG, '启动失败', err);
     try { globalThis.toastr?.error?.(`语音输入插件启动失败：${err.message}`, '语音输入·词库'); } catch { /* ignore */ }
 }
+
+
 
 
 

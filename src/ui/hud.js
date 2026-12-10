@@ -21,6 +21,7 @@ export class Hud {
         this.drag = null;
         this.longPressTimer = null;
         this.moved = false;
+        this.holdActive = false;
         this.mounted = false;
     }
 
@@ -84,13 +85,27 @@ export class Hud {
         this.moved = false;
         this.ball.setPointerCapture?.(ev.pointerId);
         clearTimeout(this.longPressTimer);
+        const coarse = this.isCoarse();
         this.longPressTimer = setTimeout(() => {
-            if (!this.moved) {
-                this.longPressTimer = null;
-                this.drag = null;
+            if (this.moved) return;
+            this.longPressTimer = null;
+            this.drag = null;
+            if (coarse) {
+                // 触屏：长按球 = 按住说话（松开结束）
+                this.holdActive = true;
+                this.handlers.onHoldStart?.();
+            } else {
                 this.handlers.onOpenPanel?.();
             }
-        }, 700);
+        }, coarse ? 380 : 700);
+    }
+
+    isCoarse() {
+        try {
+            return window.matchMedia?.('(pointer: coarse)')?.matches === true;
+        } catch {
+            return false;
+        }
     }
 
     onPointerMove(ev) {
@@ -108,6 +123,16 @@ export class Hud {
     }
 
     onPointerUp(ev) {
+        if (this.holdActive) {
+            this.holdActive = false;
+            clearTimeout(this.longPressTimer);
+            this.longPressTimer = null;
+            this.drag = null;
+            ev.stopPropagation();
+            try { this.ball.releasePointerCapture?.(ev.pointerId); } catch { /* ignore */ }
+            this.handlers.onHoldEnd?.();
+            return;
+        }
         if (!this.drag || ev.pointerId !== this.drag.id) return;
         clearTimeout(this.longPressTimer);
         this.longPressTimer = null;
@@ -210,4 +235,5 @@ function micSvg() {
       <path d="M12 18v3"/>
     </svg>`;
 }
+
 
