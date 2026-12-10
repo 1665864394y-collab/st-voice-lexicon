@@ -1062,3 +1062,28 @@
     white-space: nowrap;
 }
 
+
+.vl-quick {
+    position: fixed;
+    z-index: 30001;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(20, 22, 28, 0.92);
+    border: 1px solid rgba(124, 140, 255, 0.45);
+    color: #c7d2fe;
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+    touch-action: none;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.vl-quick:hover {
+    background: rgba(124, 140, 255, 0.22);
+    color: #fff;
+}
+

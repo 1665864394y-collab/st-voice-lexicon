@@ -689,16 +689,7 @@ export class Panel {
 
     /** 把输入框里已有的文字用词库纠错（适合先用系统语音输入法口述）。 */
     correctInput() {
-        const ta = document.querySelector('#send_textarea');
-        if (!ta) { toast('找不到输入框', 'warning'); return; }
-        const raw = ta.value || '';
-        if (!raw.trim()) { toast('输入框里还没有文字', 'warning'); return; }
-        const res = this.c.correct(raw);
-        if (!res.changed) { toast('词库里没有可纠正的词', 'info'); return; }
-        ta.value = res.text;
-        ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: res.text }));
-        const list = res.fixes.slice(0, 3).map(f => `${f.from}→${f.to}`).join('、');
-        toast(`已纠正 ${res.fixes.length} 处：${list}`, 'success', 5000);
+        this.c.correctInput?.();
     }
 
     updateSelectedCount() {
@@ -928,6 +919,7 @@ export class Panel {
                 check('同音/近音（拼音）', c.pinyin, v => { c.pinyin = v; this.c.afterLexiconChange(); }),
                 check('两字词也模糊匹配（易误伤）', c.shortFuzzy, v => { c.shortFuzzy = v; this.c.afterLexiconChange(); }),
                 check('AI 精修（慢，模型纠错）', c.aiPolish, v => { c.aiPolish = v; this.c.save(); }),
+                check('发送前自动纠错', this.settings.insert.correctOnSend !== false, v => { this.settings.insert.correctOnSend = v; this.c.save(); }),
             ),
         ));
 
@@ -939,6 +931,7 @@ export class Panel {
                 h('label', { class: 'vl-inline' }, '长按',
                     h('input', { class: 'vl-input vl-num', type: 'number', min: 200, max: 2000, step: 50, value: t.longPressMs, onchange: ev => { t.longPressMs = Number(ev.target.value) || 450; this.c.applyTriggerSettings(); } }), '毫秒'),
                 check('显示悬浮球', t.floating, v => { t.floating = v; this.c.applyTriggerSettings(); }),
+                check('悬浮球旁显示「纠」按钮', t.quickFix !== false, v => { t.quickFix = v; this.c.applyTriggerSettings(); this.render(); }),
             ),
             h('div', { class: 'vl-hint' }, `快捷键：${t.hotkey}（按住说，松开插入）；悬浮球：点击开始/结束。桌面长按悬浮球打开面板；触屏长按悬浮球 = 按住说话。「长按输入框」只在鼠标设备上启用（触屏会被系统选字占用）。`),
         ));
@@ -1134,6 +1127,7 @@ function mergeInto(base, incoming) {    const map = new Map(base.map(e => [e.ter
     }
     return { entries: [...map.values()], added };
 }
+
 
 
 

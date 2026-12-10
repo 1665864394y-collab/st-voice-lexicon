@@ -56,8 +56,18 @@ export class Hud {
             if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); this.handlers.onToggle?.(); }
         });
 
+        this.quick = h('div', { class: 'vl-quick', title: '纠错输入框（不打开面板）', role: 'button' }, '纠');
+        this.quick.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); });
+        this.quick.addEventListener('mousedown', ev => { ev.preventDefault(); ev.stopPropagation(); });
+        this.quick.addEventListener('click', ev => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            this.handlers.onQuickFix?.();
+        });
         document.body.append(this.ball);
-        window.addEventListener('resize', () => this.clamp());
+        document.body.append(this.quick);
+        this.positionQuick();
+        window.addEventListener('resize', () => { this.clamp(); this.positionQuick(); });
     }
 
     posToPx(frac, axis) {
@@ -141,7 +151,18 @@ export class Hud {
         this.drag = null;
         try { this.ball.releasePointerCapture?.(ev.pointerId); } catch { /* ignore */ }
         if (wasClick) this.handlers.onToggle?.();
-        else this.savePosition();
+        else { this.savePosition(); this.positionQuick(); }
+    }
+
+    positionQuick() {
+        if (!this.quick || !this.ball) return;
+        const r = this.ball.getBoundingClientRect();
+        const size = 30;
+        let left = r.left - size - 8;
+        if (left < 4) left = r.right + 8;
+        const top = r.top + (r.height - size) / 2;
+        this.quick.style.left = `${Math.max(4, Math.min(window.innerWidth - size - 4, left))}px`;
+        this.quick.style.top = `${Math.max(4, Math.min(window.innerHeight - size - 4, top))}px`;
     }
 
     savePosition() {
@@ -153,6 +174,18 @@ export class Hud {
 
     setVisible(visible) {
         if (this.ball) this.ball.style.display = visible ? '' : 'none';
+        if (this.quick) {
+            const show = visible && this.quickEnabled !== false;
+            this.quick.style.display = show ? '' : 'none';
+            if (show) this.positionQuick();
+        }
+    }
+
+    setQuickVisible(visible) {
+        this.quickEnabled = !!visible;
+        if (!this.quick) return;
+        this.quick.style.display = visible && this.ball?.style.display !== 'none' ? '' : 'none';
+        if (visible) this.positionQuick();
     }
 
     setState(state, hint = '') {
@@ -235,5 +268,9 @@ function micSvg() {
       <path d="M12 18v3"/>
     </svg>`;
 }
+
+
+
+
 
 

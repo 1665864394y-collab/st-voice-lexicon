@@ -103,6 +103,30 @@ function boot() {
         applyTriggerSettings() {
             save();
             hud.setVisible(settings.enabled && settings.trigger.floating !== false);
+            hud.setQuickVisible(settings.enabled && settings.trigger.floating !== false && settings.trigger.quickFix !== false);
+        },
+        correctInput() {
+            const ta = document.querySelector('#send_textarea');
+            if (!ta) { toast('找不到输入框', 'warning'); return { changed: false, fixes: [] }; }
+            const raw = ta.value || '';
+            if (!raw.trim()) { toast('输入框里还没有文字', 'warning'); return { changed: false, fixes: [] }; }
+            const res = corrector.correct(raw);
+            if (!res.changed) { toast('词库里没有可纠正的词', 'info', 1800); return res; }
+            ta.value = res.text;
+            ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: res.text }));
+            const list = res.fixes.slice(0, 3).map(f => `${f.from}→${f.to}`).join('、');
+            toast(`已纠正 ${res.fixes.length} 处：${list}`, 'success', 4000);
+            return res;
+        },
+        correctBeforeSend() {
+            if (!settings.insert.correctOnSend) return;
+            const ta = document.querySelector('#send_textarea');
+            if (!ta || !ta.value.trim()) return;
+            const res = corrector.correct(ta.value);
+            if (!res.changed) return;
+            ta.value = res.text;
+            ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: res.text }));
+            toast(`发送前纠正 ${res.fixes.length} 处`, 'info', 1800);
         },
         startFromPanel() {
             panel?.close();
@@ -197,6 +221,7 @@ function boot() {
             else toast('撤销失败：输入框内容已经变了', 'warning');
         },
         onOpenPanel: () => panel?.open(),
+        onQuickFix: () => controller.correctInput(),
         onHoldStart: () => start('ball'),
         onHoldEnd: () => stop(),
         onPosition: (x, y) => { settings.floating.x = x; settings.floating.y = y; save(); },
@@ -441,6 +466,20 @@ function boot() {
         menu.append(item);
     }
 
+    /* ---------------- 发送前纠错 ---------------- */
+    function bindSendCorrect() {
+        document.addEventListener('click', ev => {
+            const t = ev.target instanceof Element ? ev.target.closest('#send_but') : null;
+            if (!t) return;
+            controller.correctBeforeSend();
+        }, true);
+        document.addEventListener('keydown', ev => {
+            if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
+            const ta = ev.target;
+            if (!(ta instanceof Element) || ta.id !== 'send_textarea') return;
+            controller.correctBeforeSend();
+        }, true);
+    }
     /* ---------------- 状态广播 ---------------- */
     function bindEvents() {
         try {
@@ -465,10 +504,12 @@ function boot() {
         ensurePinyin();
         hud.mount(settings);
         hud.setVisible(settings.enabled && settings.trigger.floating !== false);
+        hud.setQuickVisible(settings.enabled && settings.trigger.floating !== false && settings.trigger.quickFix !== false);
         mountSettingsSection(controller);
         mountWandMenu();
         bindLongPress();
         bindHotkey();
+        bindSendCorrect();
         bindEvents();
         console.log(LOG, `已加载 v${EXT_VERSION}`, { sets: settings.sets.length, engine: engineName() });
 
@@ -509,6 +550,10 @@ try {
     console.error(LOG, '启动失败', err);
     try { globalThis.toastr?.error?.(`语音输入插件启动失败：${err.message}`, '语音输入·词库'); } catch { /* ignore */ }
 }
+
+
+
+
 
 
 
