@@ -544,7 +544,8 @@ export class Panel {
     sourceSummary() {
         const all = this.sources || [];
         if (this.sourcesLoading) return '扫描中…';
-        if (!all.length) return '未扫描';
+        if (!this.sources) return '未扫描';
+        if (!all.length) return '0 条';
         const sel = all.filter(s => s.checked);
         const chars = sel.reduce((n, s) => n + s.text.length, 0);
         const size = chars >= 10000 ? `${(chars / 10000).toFixed(1)} 万字` : `${chars} 字`;
@@ -561,7 +562,13 @@ export class Panel {
     buildSourceRows() {
         if (this.sourcesLoading) return [h('div', { class: 'vl-empty' }, '正在扫描素材…')];
         if (!this.sources) return [h('div', { class: 'vl-empty' }, '还没扫描；点「重新扫描」')];
-        if (!this.sources.length) return [h('div', { class: 'vl-empty' }, '没有读到素材：检查角色卡 / 世界书是否勾选对了')];
+        if (!this.sources.length) {
+            const c = this.c.ctx;
+            const noChar = c?.characterId === undefined || c?.characterId === null || c?.characterId === '';
+            return [h('div', { class: 'vl-empty' }, noChar
+                ? '当前没有选中角色（欢迎页？先打开一个角色聊天），也没有可读的对话素材'
+                : '没有读到素材：确认勾选了角色卡 / 内嵌世界书，且这个角色卡确实带世界书')];
+        }
         const list = this.filteredSources();
         if (!list.length) return [h('div', { class: 'vl-empty' }, '没有匹配的素材')];
         const shown = list.slice(0, this.sourceLimit);

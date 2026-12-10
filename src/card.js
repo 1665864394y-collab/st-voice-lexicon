@@ -46,9 +46,17 @@ function push(list, seen, term, type = '') {
 
 /** 取当前角色卡对象（兼容不同版本字段）。 */
 export function currentCharacter(ctx) {
-    const chid = ctx?.characterId ?? ctx?.this_chid;
-    if (chid === undefined || chid === null) return null;
-    return ctx?.characters?.[chid] ?? null;
+    let c = ctx;
+    // getContext() 快照里的 characterId 可能过期，拿不到时现取一次
+    if (!c || c.characterId === undefined || c.characterId === null || c.characterId === '') {
+        try {
+            const fresh = globalThis.SillyTavern?.getContext?.();
+            if (fresh) c = fresh;
+        } catch { /* ignore */ }
+    }
+    const chid = c?.characterId ?? c?.this_chid;
+    if (chid === undefined || chid === null || chid === '') return null;
+    return c?.characters?.[chid] ?? null;
 }
 
 export function characterName(ctx) {

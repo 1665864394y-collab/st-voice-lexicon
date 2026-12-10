@@ -38,6 +38,14 @@ function boot() {
     globalThis.__VL_BOOTED__ = true;
 
     const ctx = getCtx();
+    // 注意：getContext() 返回的是快照对象，characterId / chat 这类字段会变；
+    // 所有运行时读取都要现取，不能一直用 boot 时那一份。
+    const ctxNow = () => {
+        try {
+            if (typeof SillyTavern?.getContext === 'function') return SillyTavern.getContext();
+        } catch { /* ignore */ }
+        return ctx;
+    };
     const settings = loadSettings(ctx);
     const corrector = createCorrector(() => effectiveEntries(settings.sets), () => ({
         exact: settings.correct.exact,
@@ -73,7 +81,7 @@ function boot() {
     };
 
     const controller = {
-        ctx,
+        get ctx() { return ctxNow(); },
         get settings() { return settings; },
         genOptions: { card: true, book: true, world: false, chat: false, chatLimit: 8 },
         get state() { return state; },
@@ -86,7 +94,8 @@ function boot() {
             return `${state === 'idle' ? '待命' : state === 'listening' ? '正在听' : '识别中'} · ${stats.effective} 条生效词条 · ${engineName()}`;
         },
         charKey() {
-            const ch = ctx.characters?.[ctx.characterId];
+            const c = ctxNow();
+            const ch = c.characters?.[c.characterId];
             return String(ch?.avatar || ch?.data?.name || ch?.name || '');
         },
         applyTriggerSettings() {
@@ -129,6 +138,7 @@ function boot() {
             return tester.test();
         },
         diagnose() {
+            const c = ctxNow();
             return {
                 版本: EXT_VERSION,
                 浏览器内核: navigator.userAgent.includes('Edg/') ? 'Edge WebView2' : navigator.userAgent.slice(0, 60),
@@ -138,8 +148,8 @@ function boot() {
                 当前引擎: engineName(),
                 Whisper地址: normalizeEndpoint(settings.whisper.baseUrl, settings.whisper.protocol, settings.whisper.model) || '（未填）',
                 词条: `${lexiconStats(settings.sets).effective} 条生效 / ${lexiconStats(settings.sets).entries} 条总计`,
-                当前角色: ctx.characters?.[ctx.characterId]?.name || ctx.name2 || '（无）',
-                模型调用: hasModel(ctx) ? '可用' : '不可用',
+                当前角色: c.characters?.[c.characterId]?.name || c.name2 || '（无）',
+                模型调用: hasModel(c) ? '可用' : '不可用',
             };
         },
         panel: null,
@@ -256,7 +266,7 @@ function boot() {
         });
         save();
 
-        if (settings.correct.aiPolish && hasModel(ctx)) {
+        if (settings.correct.aiPolish && hasModel(ctxNow())) {
             polishAfterInsert(result, record);
         }
     }
@@ -264,7 +274,7 @@ function boot() {
     async function polishAfterInsert(result, record) {
         try {
             toast('AI 精修中…', 'info', 1500);
-            const polished = await polishText(ctx, result.text, effective(), { responseLength: 1600 });
+            const polished = await polishText(ctxNow(), result.text, effective(), { responseLength: 1600 });
             if (polished.text && polished.text !== result.text && inserter.replaceLast(polished.text)) {
                 toast('AI 精修已应用', 'success', 2000);
                 const last = settings.history[0];
@@ -355,11 +365,16 @@ function boot() {
     /* ---------------- 状态广播 ---------------- */
     function bindEvents() {
         try {
-            const es = ctx.eventSource;
-            const types = ctx.eventTypes || ctx.event_types || {};
+            const c = ctxNow();
+            const es = c.eventSource;
+            const types = c.eventTypes || c.event_types || {};
             for (const name of ['CHARACTER_SELECTED', 'CHAT_CHANGED', 'GROUP_CHAT_DELETED']) {
                 const type = types[name];
-                if (type) es?.on?.(type, () => updateStatus());
+                if (type) es?.on?.(type, () => {
+                    updateStatus();
+                    // 角色/聊天变了：素材清单需要重扫
+                    panel?.sources && (panel.sourcesKey = '');
+                });
             }
         } catch (err) {
             console.warn(LOG, '事件绑定失败', err);
@@ -391,7 +406,7 @@ function boot() {
     globalThis.__VL__ = {
         get settings() { return settings; },
         get state() { return state; },
-        ctx,
+        get ctx() { return ctxNow(); },
         panel,
         hud,
         correct: text => corrector.correct(text),
