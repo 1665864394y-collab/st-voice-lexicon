@@ -26,8 +26,17 @@ export class Inserter {
         const ta = this.textarea();
         if (!ta) throw new Error('找不到输入框 #send_textarea');
         const value = ta.value ?? '';
-        let start = ta.selectionStart ?? value.length;
-        let end = ta.selectionEnd ?? start;
+        let start;
+        let end;
+        // 录音期间焦点可能被悬浮球拿走；用开始前记下的光标位置，保证插在原来的地方
+        const savedCaret = opts.caret;
+        if (savedCaret && savedCaret.ta === ta && savedCaret.value === value) {
+            start = savedCaret.start;
+            end = savedCaret.end;
+        } else {
+            start = ta.selectionStart ?? value.length;
+            end = ta.selectionEnd ?? start;
+        }
         if (typeof start !== 'number' || start < 0) start = value.length;
         if (typeof end !== 'number' || end < start) end = start;
 
@@ -103,3 +112,4 @@ export class Inserter {
         return true;
     }
 }
+

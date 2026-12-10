@@ -83,7 +83,7 @@ function boot() {
     const controller = {
         get ctx() { return ctxNow(); },
         get settings() { return settings; },
-        genOptions: { card: true, book: true, world: false, chat: false, chatLimit: 8, characterId: null },
+        genOptions: { card: true, book: true, world: false, chat: false, chatLimit: 8, characterId: null, excludeRuntime: true },
         get state() { return state; },
         save,
         afterLexiconChange,
@@ -182,7 +182,22 @@ function boot() {
             panel.open('recognize');
             return;
         }
-        session = { source, kind, raw: '', partial: '', at: Date.now() };
+        // 记住开始说话前的光标：点悬浮球/切窗都可能让输入框失焦
+        const ta = document.querySelector('#send_textarea');
+        let caret = null;
+        if (ta) {
+            let start = ta.selectionStart ?? 0;
+            let end = ta.selectionEnd ?? 0;
+            if (document.activeElement !== ta && start === 0 && end === 0 && ta.value) {
+                start = end = ta.value.length;
+            }
+            caret = { ta, start, end, value: ta.value };
+            try {
+                ta.focus({ preventScroll: true });
+                ta.setSelectionRange(start, end);
+            } catch { /* ignore */ }
+        }
+        session = { source, kind, raw: '', partial: '', at: Date.now(), caret };
         state = 'listening';
         hud.setState('listening', source === 'longpress' ? '松开结束 · 正在听' : '正在听…（再点悬浮球结束）');
         updateStatus();
@@ -252,7 +267,11 @@ function boot() {
         if (!result.text.trim()) return;
         let record;
         try {
-            record = inserter.insert(result.text, { space: settings.insert.space, keepFocus: settings.insert.keepFocus });
+            record = inserter.insert(result.text, {
+                space: settings.insert.space,
+                keepFocus: settings.insert.keepFocus,
+                caret: session?.caret,
+            });
         } catch (err) {
             toast(err.message, 'error', 5000);
             return;
@@ -407,12 +426,13 @@ function boot() {
     globalThis.__VL__ = {
         get settings() { return settings; },
         get state() { return state; },
+        get session() { return session; },
         get ctx() { return ctxNow(); },
         panel,
         hud,
         correct: text => corrector.correct(text),
         effective,
-        insert: text => inserter.insert(text),
+        insert: (text, opts) => inserter.insert(text, opts),
         start,
         stop,
         engineName,
@@ -430,5 +450,6 @@ try {
     console.error(LOG, '启动失败', err);
     try { globalThis.toastr?.error?.(`语音输入插件启动失败：${err.message}`, '语音输入·词库'); } catch { /* ignore */ }
 }
+
 
 

@@ -83,6 +83,19 @@ test('collectSources 可用 characterId 指定卡，不依赖当前聊天', asyn
     assert.ok(b.some(s => s.title.includes('内嵌世界书')), '指定卡后应读到它的世界书');
     assert.ok(b.some(s => s.text.includes('乙一')));
 });
+test('collectSources 默认过滤记忆表格/运行时条目', async () => {
+    const ctx = {
+        characterId: 0,
+        characters: [{ data: { name: '甲', character_book: { entries: [
+            { keys: ['苏千媚'], comment: '苏千媚', content: '主角' },
+            { keys: ['AM0001'], comment: '记忆表格 AM0001', content: '表格内容' },
+        ] } } }],
+    };
+    const a = await collectSources(ctx, { card: false, book: true });
+    assert.ok(a.every(s => !s.text.includes('AM0001')), '默认应过滤表格条目');
+    const b = await collectSources(ctx, { card: false, book: true, excludeRuntime: false });
+    assert.ok(b.some(s => s.text.includes('AM0001')), '关掉过滤后应保留');
+});
 test('quickExtract 从世界书关键词里捞出专名', { skip: !HAS_CARD }, async () => {
     const ctx = { characterId: 0, characters: [{ data: card.data }] };
     const sources = await collectSources(ctx, { card: true, book: true });
@@ -153,6 +166,7 @@ test('polishText 解析 JSON 并返回 fixes', async () => {
     assert.equal(res.text, '苏千媚在南离火洲');
     assert.deepEqual(res.fixes, [{ from: '苏千眉', to: '苏千媚' }]);
 });
+
 
 
 

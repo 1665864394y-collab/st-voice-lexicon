@@ -73,6 +73,8 @@ export class Hud {
 
     onPointerDown(ev) {
         if (ev.button !== 0) return;
+        // 别让悬浮球抢走输入框焦点（否则光标会跳出去）
+        ev.preventDefault();
         const r = this.ball.getBoundingClientRect();
         this.drag = { id: ev.pointerId, dx: ev.clientX - r.left, dy: ev.clientY - r.top, startX: ev.clientX, startY: ev.clientY };
         this.moved = false;

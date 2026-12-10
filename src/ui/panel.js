@@ -421,12 +421,13 @@ export class Panel {
                     }, `${ch.name || ch?.data?.name || '未命名'}${String(i) === String(currentId) ? ' · 当前聊天' : ''}`)),
                 ),
             ),
-            h('div', { class: 'vl-hint' }, name ? `当前读取：${name}` : '没有选中角色卡；可以选一张卡，直接读它内嵌世界书的条目（不需要先进聊天）。'),
+            h('div', { class: 'vl-hint' }, name ? `当前读取：${name}（内嵌世界书取卡 PNG 里的原始条目，记忆表格/运行时注入默认排除）` : '没有选中角色卡；可以选一张卡，直接读它内嵌世界书的条目（不需要先进聊天）。'),
             h('div', { class: 'vl-checks' },
                 check('角色卡', opts.card, v => { opts.card = v; this.scanSources(true); }),
                 check('内嵌世界书', opts.book, v => { opts.book = v; this.scanSources(true); }),
                 check('绑定的世界书', opts.world, v => { opts.world = v; this.scanSources(true); }),
                 check('最近对话', opts.chat, v => { opts.chat = v; this.scanSources(true); }),
+                check('排除记忆表格 / 运行时条目', opts.excludeRuntime !== false, v => { opts.excludeRuntime = v; this.scanSources(true); }),
                 h('label', { class: 'vl-inline' }, '对话条数',
                     h('input', { class: 'vl-input vl-num', type: 'number', min: 1, max: 40, value: opts.chatLimit, onchange: ev => { opts.chatLimit = Number(ev.target.value) || 8; this.scanSources(true); } })),
             ),
@@ -1105,6 +1106,8 @@ function mergeInto(base, incoming) {    const map = new Map(base.map(e => [e.ter
     }
     return { entries: [...map.values()], added };
 }
+
+
 
 
 

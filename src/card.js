@@ -114,19 +114,35 @@ export async function readCardFile(avatar) {
     return promise;
 }
 
+/** 运行时注入的条目（记忆表格 / ACU / MVU / 变量等）：默认不当作"角色卡原始设定"。 */
+const RUNTIME_ENTRY = /(TavernDB|记忆表格|表格[-_·]\d|(^|[^\w])AM\d{3,}|_qrf|ACU[-_]|状态栏)/i;
+
+function looksRuntimeEntry(entry) {
+    const keysRaw = entry?.keys ?? entry?.key ?? [];
+    const keys = Array.isArray(keysRaw) ? keysRaw.join(' ') : String(keysRaw || '');
+    // 只看标题第一行：角色卡注释里常带 ACU 元数据块，不能据此判定
+    const comment = String(entry?.comment || entry?.name || '').split('\n')[0];
+    const text = `${comment} ${keys}`.slice(0, 200);
+    return RUNTIME_ENTRY.test(text);
+}
+
 /** 收集素材。 */
 export async function collectSources(ctx, options = {}) {
-    const opts = { card: true, book: true, world: false, chat: false, chatLimit: 8, characterId: null, ...options };
+    const opts = {
+        card: true, book: true, world: false, chat: false, chatLimit: 8,
+        characterId: null, excludeRuntime: true, ...options,
+    };
     const sources = [];
     const ch = currentCharacter(ctx, opts.characterId);
     const data = (ch?.data ?? ch) || {};
 
-    // 酒馆可能没把内嵌世界书挂到角色对象上（转存 world 文件失败时），此时回到卡 PNG 读
+    // 内嵌世界书优先读角色卡 PNG 里的原始数据：运行时（记忆表格/ACU）往角色对象或世界书里
+    // 追加的条目不会出现在卡里，这样拿到的才是"这张卡出厂时的设定"。
     let pngCard = null;
     const liveBook = extractBookEntries(data.character_book || ch?.character_book);
     const cardEmpty = !String(data.description || '').trim() && !String(data.first_mes || '').trim();
-    if ((opts.book && !liveBook.length) || (opts.card && cardEmpty)) {
-        pngCard = await readCardFile(ch?.avatar);
+    if (ch?.avatar && (opts.book || (opts.card && cardEmpty))) {
+        pngCard = await readCardFile(ch.avatar);
     }
     const pngData = pngCard?.data ?? pngCard ?? {};
     const pick = (key) => String(data[key] || pngData[key] || '').trim();
@@ -148,15 +164,30 @@ export async function collectSources(ctx, options = {}) {
     }
 
     if (opts.book) {
-        const entries = liveBook.length ? liveBook : extractBookEntries(pngData.character_book || pngCard?.character_book);
+        const originalBook = extractBookEntries(pngData.character_book || pngCard?.character_book);
+        const fromCard = originalBook.length > 0;
+        // 卡里有原始书就只用卡里的；没有（比如非 PNG 卡）才退回运行时那份
+        const entries = fromCard ? originalBook : liveBook;
         for (const entry of entries) {
-            if (!entry || entry.disable === true || entry.enabled === false) continue;
+            if (!entry) continue;
+            // 卡内原始数据保留它自己的启用状态；运行时那份按 disable 过滤
+            if (!fromCard && entry.disable === true) continue;
+            if (fromCard && entry.enabled === false) continue;
+            // 记忆表格/ACU 的导出条目可能被写进卡里，也一并排除（只要用户没关这个开关）
+            if (opts.excludeRuntime !== false && looksRuntimeEntry(entry)) continue;
             const title = String(entry.comment || entry.name || '').split('\n')[0].slice(0, 40);
             const content = String(entry.content || '');
             const keysRaw = entry.keys ?? entry.key ?? [];
             const keys = Array.isArray(keysRaw) ? keysRaw.join('、') : String(keysRaw || '');
             const text = [keys && `关键词：${keys}`, content].filter(Boolean).join('\n');
-            if (text.trim()) sources.push({ title: `内嵌世界书·${title || '条目'}`, text: text.slice(0, 6000), kind: 'book' });
+            if (text.trim()) {
+                sources.push({
+                    title: `内嵌世界书${fromCard ? '（卡内）' : '（运行时）'}·${title || '条目'}`,
+                    text: text.slice(0, 6000),
+                    kind: 'book',
+                    origin: fromCard ? 'card' : 'live',
+                });
+            }
         }
     }
 
@@ -174,11 +205,12 @@ export async function collectSources(ctx, options = {}) {
                 const entries = Array.isArray(rawEntries) ? rawEntries : Object.values(rawEntries);
                 for (const entry of entries) {
                     if (!entry || entry.disable === true) continue;
+                    if (opts.excludeRuntime !== false && looksRuntimeEntry(entry)) continue;
                     const keysRaw = entry.key ?? entry.keys ?? [];
                     const keys = Array.isArray(keysRaw) ? keysRaw.join('、') : String(keysRaw || '');
                     const text = [keys && `关键词：${keys}`, String(entry.content || '')].filter(Boolean).join('\n');
                     const title = String(entry.comment || name).split('\n')[0].slice(0, 40);
-                    if (text.trim()) sources.push({ title: `世界书·${title}`, text: text.slice(0, 6000), kind: 'world' });
+                    if (text.trim()) sources.push({ title: `世界书·${title}`, text: text.slice(0, 6000), kind: 'world', origin: 'world' });
                 }
             } catch (err) {
                 console.warn('[voice-lexicon] 读取世界书失败', name, err);
@@ -347,6 +379,8 @@ export async function aiEnrich(ctx, entries, { onProgress, shouldCancel, batch =
     onProgress?.({ phase: 'enrich', done: list.length, total: list.length, note: '完成' });
     return out;
 }
+
+
 
 
 
