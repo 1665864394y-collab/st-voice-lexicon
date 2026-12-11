@@ -3,7 +3,7 @@ import { mergeEntries, createSet, MAX_ENTRIES } from './lexicon.js';
 
 export const MODULE = 'st-voice-lexicon';
 export const VERSION = 3;
-export const EXT_VERSION = '0.4.8';
+export const EXT_VERSION = '0.4.9';
 
 export function defaultSettings() {
     return {
@@ -125,6 +125,7 @@ export function rememberSession(settings, record) {
     settings.stats.chars = (settings.stats.chars || 0) + (record.text || '').length;
     settings.stats.fixes = (settings.stats.fixes || 0) + (record.fixes?.length || 0);
 }
+
 
 
 

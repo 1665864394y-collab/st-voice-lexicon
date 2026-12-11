@@ -33,6 +33,69 @@ function waitForInput(cb, tries = 60) {
     setTimeout(() => waitForInput(cb, tries - 1), 500);
 }
 
+/* ---------------- 当前正在编辑的输入框 ---------------- */
+let lastEditable = null;
+
+function isEditable(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.isContentEditable) return true;
+    if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName === 'INPUT') {
+        const type = String(el.type || 'text').toLowerCase();
+        return type === 'text' || type === 'search';
+    }
+    return false;
+}
+
+function isVisible(el) {
+    try {
+        return !!el && el.getClientRects().length > 0;
+    } catch {
+        return false;
+    }
+}
+
+/** 优先当前焦点；焦点被按钮拿走时，用最近聚焦过的那个输入框。 */
+function currentEditable() {
+    const ae = document.activeElement;
+    if (isEditable(ae) && isVisible(ae)) return ae;
+    if (lastEditable && document.contains(lastEditable) && isEditable(lastEditable) && isVisible(lastEditable)) return lastEditable;
+    const ta = document.querySelector('#send_textarea');
+    return ta && isVisible(ta) ? ta : null;
+}
+
+function readEditable(el) {
+    return el.isContentEditable ? String(el.innerText ?? '') : String(el.value ?? '');
+}
+
+function writeEditable(el, text) {
+    try { el.focus({ preventScroll: true }); } catch { /* ignore */ }
+    if (el.isContentEditable) {
+        const sel = window.getSelection();
+        if (sel) {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            sel.removeAllRanges();
+            sel.addRange(range);
+        }
+        let ok = false;
+        try { ok = document.execCommand('insertText', false, text); } catch { /* ignore */ }
+        if (!ok) {
+            el.textContent = text;
+            el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: text }));
+        }
+        return;
+    }
+    try { el.setSelectionRange(0, el.value.length); } catch { /* ignore */ }
+    let ok = false;
+    try { ok = document.execCommand('insertText', false, text); } catch { /* ignore */ }
+    if (!ok) {
+        el.value = text;
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: text }));
+    }
+    try { el.setSelectionRange(text.length, text.length); } catch { /* ignore */ }
+}
+
 function boot() {
     if (globalThis.__VL_BOOTED__) return;
     globalThis.__VL_BOOTED__ = true;
@@ -106,16 +169,16 @@ function boot() {
             hud.setQuickVisible(settings.enabled && settings.trigger.quickFix !== false);
         },
         correctInput() {
-            const ta = document.querySelector('#send_textarea');
-            if (!ta) { toast('找不到输入框', 'warning'); return { changed: false, fixes: [] }; }
-            const raw = ta.value || '';
-            if (!raw.trim()) { toast('输入框里还没有文字', 'warning'); return { changed: false, fixes: [] }; }
+            const el = currentEditable();
+            if (!el) { toast('没有找到正在编辑的输入框', 'warning'); return { changed: false, fixes: [] }; }
+            const raw = readEditable(el);
+            if (!raw.trim()) { toast('这个输入框里还没有文字', 'warning'); return { changed: false, fixes: [] }; }
             const res = corrector.correct(raw);
             if (!res.changed) { toast('词库里没有可纠正的词', 'info', 1800); return res; }
-            ta.value = res.text;
-            ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: res.text }));
+            writeEditable(el, res.text);
             const list = res.fixes.slice(0, 3).map(f => `${f.from}→${f.to}`).join('、');
-            toast(`已纠正 ${res.fixes.length} 处：${list}`, 'success', 4000);
+            const where = el.id === 'send_textarea' ? '' : '（当前输入框）';
+            toast(`已纠正 ${res.fixes.length} 处${where}：${list}`, 'success', 4000);
             return res;
         },
         correctBeforeSend() {
@@ -511,6 +574,7 @@ function boot() {
         bindLongPress();
         bindHotkey();
         bindSendCorrect();
+        document.addEventListener('focusin', ev => { if (isEditable(ev.target)) lastEditable = ev.target; }, true);
         bindEvents();
         console.log(LOG, `已加载 v${EXT_VERSION}`, { sets: settings.sets.length, engine: engineName() });
 
@@ -551,6 +615,7 @@ try {
     console.error(LOG, '启动失败', err);
     try { globalThis.toastr?.error?.(`语音输入插件启动失败：${err.message}`, '语音输入·词库'); } catch { /* ignore */ }
 }
+
 
 
 
