@@ -917,7 +917,7 @@ export class Panel {
                 check('别名精确匹配', c.exact, v => { c.exact = v; this.c.afterLexiconChange(); }),
                 check('模糊匹配（错字）', c.fuzzy, v => { c.fuzzy = v; this.c.afterLexiconChange(); }),
                 check('同音/近音（拼音）', c.pinyin, v => { c.pinyin = v; this.c.afterLexiconChange(); }),
-                check('两字词也模糊匹配（易误伤）', c.shortFuzzy, v => { c.shortFuzzy = v; this.c.afterLexiconChange(); }),
+                check('两字词纠错（常见词自动跳过）', c.shortFuzzy, v => { c.shortFuzzy = v; this.c.afterLexiconChange(); }),
                 check('AI 精修（慢，模型纠错）', c.aiPolish, v => { c.aiPolish = v; this.c.save(); }),
                 check('发送前自动纠错', this.settings.insert.correctOnSend !== false, v => { this.settings.insert.correctOnSend = v; this.c.save(); }),
             ),
@@ -1127,6 +1127,7 @@ function mergeInto(base, incoming) {    const map = new Map(base.map(e => [e.ter
     }
     return { entries: [...map.values()], added };
 }
+
 
 
 

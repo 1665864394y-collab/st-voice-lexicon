@@ -2,8 +2,8 @@
 import { mergeEntries, createSet, MAX_ENTRIES } from './lexicon.js';
 
 export const MODULE = 'st-voice-lexicon';
-export const VERSION = 2;
-export const EXT_VERSION = '0.4.7';
+export const VERSION = 3;
+export const EXT_VERSION = '0.4.8';
 
 export function defaultSettings() {
     return {
@@ -35,7 +35,7 @@ export function defaultSettings() {
             exact: true,
             fuzzy: true,
             pinyin: true,
-            shortFuzzy: false,
+            shortFuzzy: true,
             aiPolish: false,
         },
         insert: { space: true, keepFocus: true, correctOnSend: true },
@@ -90,7 +90,10 @@ export function normalizeSet(raw) {
 }
 
 export function normalizeSettings(raw) {
+    const fromVersion = Number(raw?.version) || 0;
     const merged = deepMerge(defaultSettings(), raw || {});
+    // v3：两字词纠错改为默认开（老配置里显式的 false 也升级一次，用户仍可在设置里关）
+    if (fromVersion < 3) merged.correct.shortFuzzy = true;
     merged.sets = (merged.sets || []).map(normalizeSet).filter(Boolean);
     merged.history = Array.isArray(merged.history) ? merged.history.slice(0, 30) : [];
     merged.version = VERSION;
@@ -122,6 +125,9 @@ export function rememberSession(settings, record) {
     settings.stats.chars = (settings.stats.chars || 0) + (record.text || '').length;
     settings.stats.fixes = (settings.stats.fixes || 0) + (record.fixes?.length || 0);
 }
+
+
+
 
 
 

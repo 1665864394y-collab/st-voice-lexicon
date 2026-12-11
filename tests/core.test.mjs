@@ -146,12 +146,13 @@ test('纠错：候选歧义时不猜', () => {
     assert.equal(r.text, '林若由走过来');
 });
 
-test('纠错：两字同音（需显式开启 shortFuzzy）', () => {
-    const entries = [makeEntry('青衣')];
-    const strict = createCorrector(() => entries).correct('轻衣推门进来');
-    assert.equal(strict.text, '轻衣推门进来', '默认不应改两字词');
-    const loose = createCorrector(() => entries, () => ({ shortFuzzy: true })).correct('轻衣推门进来');
-    assert.equal(loose.text, '青衣推门进来');
+test('纠错：两字同音默认开，常见词不误伤', () => {
+    const entries = [makeEntry('青衣'), makeEntry('灵玥'), makeEntry('银月')];
+    assert.equal(createCorrector(() => entries).correct('轻衣推门进来').text, '青衣推门进来');
+    assert.equal(createCorrector(() => entries).correct('林月走过来').text, '灵玥走过来');
+    assert.equal(createCorrector(() => entries).correct('放着音乐').text, '放着音乐', '音乐是常见词，不能改成银月');
+    const strict = createCorrector(() => entries, () => ({ shortFuzzy: false })).correct('林月走过来');
+    assert.equal(strict.text, '林月走过来', '关掉后不改两字词');
 });
 
 test('纠错：不跨句拼接', () => {
@@ -189,3 +190,4 @@ test('热词与导出', () => {
     assert.ok(csv.startsWith('词条,分类'));
     assert.ok(csv.includes('南离火洲'));
 });
+

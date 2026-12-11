@@ -6,12 +6,13 @@
 
 import { compact } from './lexicon.js';
 import { syllablesOf, syllableSim } from './pinyin.js';
+import { COMMON_WORDS } from './common-words.js';
 
 export const DEFAULT_MATCH_OPTIONS = {
     exact: true,
     fuzzy: true,
     pinyin: true,
-    shortFuzzy: false,  // 两字词的模糊匹配（误伤风险大，默认关，靠别名兜）
+    shortFuzzy: true,   // 两字词也做同音纠错（常见词有保护名单，可在设置里关）
     minLen: 2,
     maxLen: 9,
     minScore: 0.78,     // 4 字以上
@@ -76,7 +77,7 @@ function collectExact(index, s, candidates) {
     }
 }
 
-function pickBest(byLen, windowChars, windowSyls, i, opts) {
+function pickBest(byLen, windowChars, windowSyls, i, opts, windowStr = '') {
     const L = windowChars.length;
     const bucket = byLen.get(L);
     if (!bucket || !bucket.length) return null;
@@ -109,14 +110,19 @@ function pickBest(byLen, windowChars, windowSyls, i, opts) {
     }
     if (!best) return null;
 
-    // 接受阈值
-    let minScore = opts.minScore;
+    // 两字词：短、歧义大，单独一套判定——拼音足够接近就换，但常见词（音乐/时间…）不动
     if (L === 2) {
         if (!opts.shortFuzzy) return null;
-        minScore = opts.minScore2;
-    } else if (L === 3) minScore = opts.minScore3;
+        if (best.pSim == null || best.pSim < 0.9) return null;
+        if (windowStr && COMMON_WORDS.has(windowStr)) return null;
+        if (second && second.entry !== best.entry && second.score >= best.score - opts.ambiguityGap) return null;
+        return best;
+    }
+
+    // 接受阈值
+    let minScore = opts.minScore;
+    if (L === 3) minScore = opts.minScore3;
     if (best.score < minScore) return null;
-    if (L === 2 && !(best.pSim === 1 && best.charSim === 0.5)) return null;
     if (best.charSim < 0.3) return null;
     if (second && second.entry !== best.entry && second.score >= best.score - opts.ambiguityGap) return null;
 
@@ -187,7 +193,7 @@ export function createCorrector(getEntries, getOptions) {
                     const windowStr = windowChars.join('');
                     if (idx.termNorms.has(windowStr)) continue;
                     const windowSyls = opts.pinyin === false ? null : syllablesOf(windowStr);
-                    const best = pickBest(idx.byLen, windowChars, windowSyls, i, opts);
+                    const best = pickBest(idx.byLen, windowChars, windowSyls, i, opts, windowStr);
                     if (best) {
                         candidates.push(best);
                         break; // 同一位置取最长的可接受窗口
@@ -246,3 +252,4 @@ export function createCorrector(getEntries, getOptions) {
 
     return { correct, invalidate, get options() { return options(); } };
 }
+

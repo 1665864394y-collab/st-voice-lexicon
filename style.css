@@ -21,7 +21,7 @@
 /* ---------------- 悬浮球 ---------------- */
 .vl-ball {
     position: fixed;
-    z-index: 30000;
+    z-index: 2147483000;
     width: var(--vl-size, 54px);
     height: var(--vl-size, 54px);
     border-radius: 50%;
@@ -95,7 +95,7 @@
     left: 50%;
     bottom: 96px;
     transform: translate(-50%, 12px);
-    z-index: 30090;
+    z-index: 2147483100;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -176,7 +176,7 @@
     left: 50%;
     transform: translate(-50%, 10px);
     bottom: 118px;
-    z-index: 30100;
+    z-index: 2147483200;
     width: min(560px, 70vw);
     max-height: 42vh;
     overflow: auto;
@@ -383,7 +383,7 @@
 .vl-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 30010;
+    z-index: 2147482000;
     background: rgba(8, 9, 12, 0.55);
     backdrop-filter: blur(3px);
     display: flex;
@@ -863,7 +863,7 @@
     position: fixed;
     top: 18px;
     right: 18px;
-    z-index: 30050;
+    z-index: 2147483600;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -1065,7 +1065,7 @@
 
 .vl-quick {
     position: fixed;
-    z-index: 30001;
+    z-index: 2147483010;
     width: 30px;
     height: 30px;
     border-radius: 50%;
@@ -1086,4 +1086,5 @@
     background: rgba(124, 140, 255, 0.22);
     color: #fff;
 }
+
 
